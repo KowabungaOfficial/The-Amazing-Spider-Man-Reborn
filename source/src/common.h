@@ -233,6 +233,10 @@ extern volatile bool g_menuOpen;
 void MenuToggle();
 std::string InputDescribePads();
 extern int g_mouseDX, g_mouseDY, g_mouseButtons; // DirectInput mouse deltas while menu open
+// Which device the player used last (GetTickCount of the last real mouse movement, and of the last controller or
+// keyboard input), from the game's own DirectInput and XInput reads: the Settings screen's hover behaviour is for
+// the mouse only.
+extern volatile DWORD g_lastMouseMove, g_lastPadKey;
 extern volatile LONG g_gameWheel;  // mouse wheel the game read (DirectInput units, 120 a notch); taken by the Settings pages
 
 // ---------------------------------------------------------------- window / misc

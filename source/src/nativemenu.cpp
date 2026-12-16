@@ -622,13 +622,28 @@ static int __fastcall Hk_CEvent(uint8_t* c, void* edx, uint32_t ev, void* data) 
         // frame while the cursor is over something): moving across the other titles on the way to a row (say
         // from GRAPHICS up to its first row) leaves the tab that was chosen.
         static int s_pendHit = -2; static DWORD s_pendT = 0;
-        // Only a cursor that is moving enters or leaves a tab: after Esc (or a pad's B) with the cursor resting on
-        // a row, the tab is not entered again at once.
+        // Mouse only: the hover behaviour acts while the mouse is the device used last and is moving (it moved in the
+        // last 250 ms). A controller or the keyboard still has to choose a tab (A / Enter), even with the pointer
+        // resting on the rows, and after Esc or B a resting pointer does not enter the tab again. The mouse's
+        // movement comes from the game's own DirectInput reads (real movement only, not the pointer being placed);
+        // the pointer's position is used only if the game never reads the mouse that way.
         static POINT s_cur = {-1, -1}; static DWORD s_curMoved = 0;
         POINT cp;
-        if (GetCursorPos(&cp) && (cp.x != s_cur.x || cp.y != s_cur.y)) { s_cur = cp; s_curMoved = GetTickCount(); }
-        bool moving = GetTickCount() - s_curMoved < 250;
-        if (title) {
+        DWORD nowT = GetTickCount();
+        if (GetCursorPos(&cp) && (cp.x != s_cur.x || cp.y != s_cur.y)) { s_cur = cp; s_curMoved = nowT; }
+        DWORD mouseT = g_lastMouseMove ? g_lastMouseMove : ((int)(s_curMoved - g_lastPadKey) > 400 ? s_curMoved : 0);
+        bool mouseLast = mouseT && (int)(mouseT - g_lastPadKey) > 0;
+        bool moving = mouseLast && nowT - mouseT < 250;
+        if (!mouseLast) s_pendHit = -2;
+        if (g_cfg.dbgTaaKeys) {
+            static bool was = false; static DWORD logged = 0;
+            if (moving != was && nowT - logged > 300) {
+                logged = nowT; was = moving;
+                Log("Settings hover %s (mouse moved %lu ms ago%s, pad/keys %lu ms ago)", moving ? "active" : "idle",
+                    mouseT ? nowT - mouseT : 0, g_lastMouseMove ? "" : ", from the pointer", g_lastPadKey ? nowT - g_lastPadKey : 0);
+            }
+        }
+        if (title && mouseLast) {
             SyncVtab(c);
             int shown = s_vtab == 3 ? s_title[0] : s_vtab == 4 ? s_title[1] : CF<int>(c, 0x44 + CF<int>(c, 0xa0) * 0x14);
             if (hit != shown) {

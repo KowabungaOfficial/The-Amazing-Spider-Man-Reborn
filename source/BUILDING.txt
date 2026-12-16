@@ -117,8 +117,10 @@ Design notes
       0xa8 every frame with the entity under the cursor. In the tab list a
       row of the shown tab posts the game's accept message (0x3b, as a click
       on the tab does); inside a tab another tab's title posts back (0x3c). A
-      title counts after 120 ms on it, and only while the cursor has moved in
-      the last 250 ms
+      title counts after 120 ms on it. Mouse only: input.cpp keeps the time of
+      the last real mouse movement (the game's DirectInput mouse reads) and of
+      the last controller (XInput) or keyboard (DirectInput) input; hover acts
+      only while the mouse was used last and moved in the last 250 ms
     - in the first chapter's hallway the lights' boxes were 1024..4096 px at
       8192; characters receive their shadows from the screen-space mask passes
       (9-tap bilinear PCF), the lit-material path had its shadow amounts at 0

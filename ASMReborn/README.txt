@@ -18,7 +18,12 @@ NEW IN 1.09
   has to be pointed at for a moment (0.12 s) to count, so passing over other
   titles on the way to a row keeps the tab you chose, and after Esc or B
   with the pointer resting on a row the tab is not entered again until the
-  mouse moves. menuHoverTabs=0 in ASMReborn.ini turns this off.
+  mouse moves. This is for the mouse only and only in the Settings screen:
+  with a controller or the keyboard you still choose a tab with A or Enter,
+  wherever the pointer is (the mod checks which was used last, from the
+  game's own controller, keyboard and mouse reads). When you switch from a
+  controller back to the mouse, the game hides its pointer until you click
+  once. menuHoverTabs=0 in ASMReborn.ini turns this off.
 - Lens flare switch (GRAPHICS tab: LENS FLARE, and the F1 menu): turns off
   the blue streak lines and star flares on lights indoors and the lens
   flares in the city. They are particles with their own textures (found in

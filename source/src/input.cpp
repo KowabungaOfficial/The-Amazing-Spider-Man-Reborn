@@ -13,6 +13,7 @@
 volatile bool g_menuOpen = false;
 static DWORD s_menuClosedAt = 0;   // keys used to close the menu must not reach the game
 int g_mouseDX = 0, g_mouseDY = 0, g_mouseButtons = 0;
+volatile DWORD g_lastMouseMove = 0, g_lastPadKey = 0;
 volatile LONG g_gameWheel = 0;
 
 typedef DWORD (WINAPI* XInputGetState_t)(DWORD, XINPUT_STATE*);
@@ -414,6 +415,9 @@ static DWORD WINAPI My_XInputGetState(DWORD idx, XINPUT_STATE* st) {
     DWORD r = RawState(idx, st);
     if (r != ERROR_SUCCESS) return r;
     XINPUT_GAMEPAD& g = st->Gamepad;
+    if (g.wButtons || g.bLeftTrigger > 60 || g.bRightTrigger > 60 || abs(g.sThumbLX) > 12000 || abs(g.sThumbLY) > 12000 ||
+        abs(g.sThumbRX) > 12000 || abs(g.sThumbRY) > 12000)
+        g_lastPadKey = GetTickCount();
     if (idx == 0) {
         WORD hide = ComboUpdate(g.wButtons);
         if (s_closeLock) { s_closeLock &= g.wButtons; hide |= s_closeLock; }
@@ -516,6 +520,11 @@ static HRESULT WINAPI Hk_GetDeviceState(IDirectInputDevice8A* d, DWORD cb, LPVOI
     if (!InGameCode(__builtin_return_address(0))) return hr;   // only the game's own reads
     if (SUCCEEDED(hr) && data) {
         int t = DevType(d);
+        if (t == 2 && cb >= sizeof(DIMOUSESTATE) && (((DIMOUSESTATE*)data)->lX || ((DIMOUSESTATE*)data)->lY)) g_lastMouseMove = GetTickCount();
+        if (t == 1 && cb >= 256) {
+            const BYTE* k = (const BYTE*)data;
+            for (DWORD i = 0; i < 256; ++i) if (k[i] & 0x80) { g_lastPadKey = GetTickCount(); break; }
+        }
         bool guard = t != 3 && GetTickCount() - s_menuClosedAt < 350;
         if (g_menuOpen || guard) {
             if (g_menuOpen && t == 2 && cb >= sizeof(DIMOUSESTATE)) {
@@ -538,6 +547,14 @@ static HRESULT WINAPI Hk_GetDeviceState(IDirectInputDevice8A* d, DWORD cb, LPVOI
 static HRESULT WINAPI Hk_GetDeviceData(IDirectInputDevice8A* d, DWORD cbo, LPDIDEVICEOBJECTDATA od, LPDWORD inout, DWORD flags) {
     HRESULT hr = o_GetDeviceData(d, cbo, od, inout, flags);
     if (!InGameCode(__builtin_return_address(0))) return hr;
+    if (SUCCEEDED(hr) && inout && od && !(flags & DIGDD_PEEK)) {
+        int t = DevType(d);
+        for (DWORD i = 0; i < *inout && t != 3; ++i) {
+            auto e = (DIDEVICEOBJECTDATA*)((uint8_t*)od + i * cbo);
+            if (t == 2 && (e->dwOfs == DIMOFS_X || e->dwOfs == DIMOFS_Y) && e->dwData) g_lastMouseMove = GetTickCount();
+            if (t == 1 && (e->dwData & 0x80)) g_lastPadKey = GetTickCount();
+        }
+    }
     bool guard = DevType(d) != 3 && GetTickCount() - s_menuClosedAt < 350;
     if (SUCCEEDED(hr) && inout && (g_menuOpen || guard || (DevType(d) == 3 && s_slot0FromSdl))) {
         if (g_menuOpen && od && DevType(d) == 2) {
