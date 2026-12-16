@@ -34,6 +34,56 @@ and start the game once (`Common.pkz` is put back exactly as it was). Then delet
 folder. Optionally delete `Game.exe` and rename `Game.exe.4gb-backup` to `Game.exe`.
 
 
+Linux and Steam Deck
+-------
+
+The Amazing Spider-Man Reborn runs on Linux and the Steam Deck through Proton (Steam's Windows compatibility layer),
+with the same files as on Windows.
+
+> [!NOTE]
+> These steps haven't been tested on Linux or a Steam Deck yet. If something doesn't work, open an
+> [issue](../../issues) and attach `ASMReborn/ASMReborn.log`.
+
+1. Install The Amazing Spider-Man in Steam (it is no longer sold, but it still installs if you own it). On a Steam
+   Deck, do steps 2 and 3 in Desktop Mode (Steam button > Power > Switch to Desktop).
+2. Open the game folder: in Steam, right-click The Amazing Spider-Man > Manage > Browse local files. It is the folder
+   with `Game.exe` in it.
+3. Download the zip from the latest release on the [Releases](../../releases) and copy `d3d9.dll` and the `ASMReborn`
+   folder next to `Game.exe`.
+4. In Steam, open the game's Properties > General > Launch Options and put in:
+   ```
+   WINEDLLOVERRIDES="d3d9=n,b" bash -c 'exec "${@/ASMLauncher.exe/Game.exe}"' -- %command%
+   ```
+   The first part makes Proton load the mod's `d3d9.dll` instead of its own. The rest starts `Game.exe` straight away,
+   where Steam would start the old launcher (`ASMLauncher.exe`).
+5. Start the game. On the first start the mod does its two one-time jobs (the 4GB patch and the Settings tabs) and
+   restarts the game, as on Windows. On a Linux PC, if Steam doesn't offer Play: Properties > Compatibility > Force
+   the use of a specific Steam Play compatibility tool, then pick Proton Experimental or the newest Proton.
+
+To uninstall, do the same as on Windows and clear the launch options.
+
+**On a Steam Deck**
+
+- **The mod's menu:** View + Menu (Back + Start) opens it, so no keyboard is needed.
+- **VIDEO tab:** Resolution 1280x800 and a frame rate of 60 (90 on a Steam Deck OLED). FXAA costs less than TAA, and a
+  Render Scale below 100% gives more frame rate. **GRAPHICS tab:** Shadow Resolution on Automatic rather than 8192.
+- The Deck's controls reach the game as an Xbox pad, so the prompts are Xbox buttons, which match the Deck's A, B, X
+  and Y.
+
+**Notes for Linux**
+
+- **Vulkan (DXVK):** Proton already draws Direct3D 9 with its own DXVK, so the game runs on Vulkan either way: set to
+  Vulkan it uses the mod's DXVK from `ASMReborn/dxvk`, set to DirectX 9 it uses Proton's.
+- **Anti-aliasing and post-processing** (FXAA, TAA and the looks) are compiled while the game runs, with the shader
+  compiler Proton provides. If the F1 menu says *Post-processing error: Shader compile failed*, install Microsoft's
+  compiler into the game's Proton prefix with [Protontricks](https://github.com/Matoking/protontricks):
+  ```
+  protontricks 212580 d3dcompiler_47
+  ```
+  On a Steam Deck, Protontricks is in the Discover store and runs as
+  `flatpak run com.github.Matoking.protontricks 212580 d3dcompiler_47`.
+
+
 Features
 -------
 
