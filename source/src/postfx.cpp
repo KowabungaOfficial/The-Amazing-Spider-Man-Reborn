@@ -467,7 +467,8 @@ static void CaptureSurface(IDirect3DDevice9* dev, IDirect3DSurface9* from, int k
     LONG x0 = (LONG)(d.Width / 2 - cw / 2), y0 = cw == 1920 ? (LONG)(d.Height / 2 - ch / 2) : (LONG)(d.Height * 3 / 10 - ch / 2);
     if (y0 < 0) y0 = 0;
     RECT src = {x0, y0, x0 + (LONG)cw, y0 + (LONG)ch};
-    if (FAILED(dev->StretchRect(from, &src, s_capRt, nullptr, D3DTEXF_NONE))) return;
+    // a sweep takes the whole frame (scaled down) so lines anywhere on screen can be compared
+    if (FAILED(dev->StretchRect(from, s_sweep ? nullptr : &src, s_capRt, nullptr, s_sweep ? D3DTEXF_LINEAR : D3DTEXF_NONE))) return;
     if (FAILED(dev->GetRenderTargetData(s_capRt, s_capSys))) return;
     D3DLOCKED_RECT lr;
     if (FAILED(s_capSys->LockRect(&lr, nullptr, D3DLOCK_READONLY))) return;
