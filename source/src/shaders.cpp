@@ -36,7 +36,7 @@ static SetPSB_t o_SetPSB;
 
 struct CtabConst { std::string name; int set, reg, count; };
 struct ShaderInfo { uint32_t hash = 0, len = 0; uint32_t tags = 0; int dofBool = -1, bokehBool = -1, ssaoBool = -1; uint32_t shadowBools = 0, sunShadowBools = 0; };
-enum : uint32_t { kDofBlur = 1, kDofMix = 2, kShadowMask = 4, kAlphaRef79 = 8, kShadowParams69 = 16, kShadowOffsets = 32, kUsesC65 = 64, kBorderTol = 128, kScatterBox = 256 };
+enum : uint32_t { kDofBlur = 1, kDofMix = 2, kShadowMask = 4, kAlphaRef79 = 8, kShadowParams69 = 16, kShadowOffsets = 32, kUsesC65 = 64, kBorderTol = 128, kScatterBox = 256, kParticleVS = 512 };
 
 static CRITICAL_SECTION s_cs;
 static std::unordered_map<void*, ShaderInfo> s_ps;
@@ -110,7 +110,8 @@ static ShaderInfo Describe(const DWORD* code, bool ps) {
         if ((c.name == "kf4ShadowMapOffset" || c.name == "kPS_ShadowMapOffset") && c.set == 2 && c.reg == 65 && c.count == 4) s.tags |= kShadowOffsets;
         if (c.name == "kPS_BorderTolerance" && c.set == 2 && c.reg == 144) s.tags |= kBorderTol;
         if (c.name == "kPS_ShadowMapOffset" && c.set == 2 && c.reg == 136) s.tags |= kScatterBox;   // light shafts
-        if (c.set == 2 && c.reg <= 69 && c.reg + (c.count ? c.count : 1) > 65) s.tags |= kUsesC65;
+        if (c.set == 2 && c.reg <= 69 && c.reg + (c.count ? c.count : 1) > 65 && ps) s.tags |= kUsesC65;
+        if (!ps && c.name == "kPTime") s.tags |= kParticleVS;
     }
     if (g_cfg.dbgShaderDump) {
         static int dumped = 0;
@@ -181,7 +182,7 @@ static void NoteDraw() {
 // ------------------------------------------------------------------ shadow edge smoothing
 // Every shadow lookup (the lit materials' four hardware-filtered taps and the screen-space shadow passes) goes
 // through the shadow map sections' scale and offset (c65..c68). With TAA on, the offsets are moved by a different
-// sub-texel amount each frame (an R2 sequence over a square shadowAAWidth texels wide), so the stair-steps of the
+// sub-texel amount each frame (eight positions within a square shadowAAWidth texels wide), so the stair-steps of the
 // shadow map land on different pixels each frame and TAA averages them into a smooth edge. Only draws whose shader
 // reads the section offsets get the moved copy, for that draw only.
 static float s_jx = 0.f, s_jy = 0.f;       // this frame's offset in shadow-map texels
@@ -191,13 +192,18 @@ static float ShadowAAWidth() {
     if (g_shadowAAWidthDbg >= 0.f) return g_shadowAAWidthDbg;
     return (g_cfg.shadowAA && g_cfg.taa && g_cfg.pfxEnabled) ? g_cfg.shadowAAWidth : 0.f;
 }
+// The offsets: eight points of a rook pattern (no two share a row or a column), in pairs mirrored through the
+// centre, one pair after the other. Every two frames average to no offset at all, so on moving characters (where
+// TAA keeps less of the past) the shadow edge does not flicker; still pictures still get eight positions.
+// (1.08 used 64 points of an R2 sequence, whose slow drift showed as flicker under moving chins and collars.)
 static void ShadowJitterFrame() {
     ++s_jitFrame;
     float w = ShadowAAWidth();
-    uint32_t n = s_jitFrame % 64u;
-    float a = 0.5f + n * 0.7548776662f, b = 0.5f + n * 0.5698402910f;
-    s_jx = w > 0.f ? (a - floorf(a) - 0.5f) * w : 0.f;
-    s_jy = w > 0.f ? (b - floorf(b) - 0.5f) * w : 0.f;
+    static const int kPts[4][2] = {{1, -5}, {3, 7}, {5, 1}, {7, -3}};
+    uint32_t n = s_jitFrame % 8u;
+    float sgn = (n & 1) ? -1.f : 1.f;
+    s_jx = w > 0.f ? sgn * kPts[n >> 1][0] / 16.f * w : 0.f;
+    s_jy = w > 0.f ? sgn * kPts[n >> 1][1] / 16.f * w : 0.f;
 }
 int g_shFixDbg = 0;                        // debug (Ctrl+F2): 0 settings, 1 game's own, 2 taps, 3 taps full strength, 4 taps + full boxes
 bool ShadowFullBoxes() { return g_shFixDbg == 4 ? true : g_shFixDbg >= 1 ? false : g_cfg.shadowFullBoxes != 0; }
@@ -386,8 +392,22 @@ static HRESULT WINAPI Hk_SetSR(IDirect3DDevice9* d, const RECT* r) {
     return o_SetSR(d, r);
 }
 
+static void FlareKeys();
+static void FlareLogFrame();
 static void FxKeys() {
     if (!g_cfg.dbgFxKeys) return;
+    FlareKeys();
+    if (GetAsyncKeyState(VK_CONTROL) & 0x8000) {   // Ctrl+F2 below; Ctrl+F3 / F5 / F6 / F7 are the flare keys
+        static bool c2 = false;
+        bool k2 = (GetAsyncKeyState(VK_F2) & 0x8000) != 0;
+        if (k2 && !c2) {
+            static const char* n[] = {"settings", "game's own", "four taps (strength kept)", "four taps, full strength", "four taps, full light boxes"};
+            g_shFixDbg = (g_shFixDbg + 1) % 5;
+            Log("Debug shadow fix: %s", n[g_shFixDbg]);
+        }
+        c2 = k2;
+        return;
+    }
     static bool f10 = false, f11 = false;
     bool k10 = (GetAsyncKeyState(VK_F10) & 0x8000) != 0, k11 = (GetAsyncKeyState(VK_F11) & 0x8000) != 0;
     if (k10 && !f10) {
@@ -411,11 +431,7 @@ static void FxKeys() {
     static bool f3 = false, f2 = false;
     bool k3 = (GetAsyncKeyState(VK_F3) & 0x8000) != 0, k2 = (GetAsyncKeyState(VK_F2) & 0x8000) != 0;
     if (k3 && !f3 && !s_shLog) { s_shLog = 1; Log("Shadow dump requested"); }
-    if (k2 && !f2 && (GetAsyncKeyState(VK_CONTROL) & 0x8000)) {
-        static const char* n[] = {"settings", "game's own", "four taps (strength kept)", "four taps, full strength", "four taps, full light boxes"};
-        g_shFixDbg = (g_shFixDbg + 1) % 5;
-        Log("Debug shadow fix: %s", n[g_shFixDbg]);
-    } else if (k2 && !f2) {
+    if (k2 && !f2) {
         static const float w[] = {-1.f, 0.f, 1.f, 1.5f, 2.f, 3.f}; static int i = 0;
         i = (i + 1) % 6; g_shadowAAWidthDbg = w[i];
         Log("Debug shadow smoothing width %s%.1f", w[i] < 0 ? "setting " : "", w[i] < 0 ? ShadowAAWidth() : w[i]);
@@ -427,6 +443,7 @@ void ShadersFrame() {
     FxKeys();
     ShadowJitterFrame();
     ShadowLogFrame();
+    FlareLogFrame();
     if (!g_cfg.dbgShaderDump) return;
     static DWORD last = 0;
     if (GetTickCount() - last < 2000) return;
@@ -436,6 +453,231 @@ void ShadersFrame() {
     Log("Shaders: %zu pixel shaders; DOF-related binds in 2 s:%s; final mix draws %ld, bDepthOfField on %ld, bBokeh on %ld; focal %.2f %.2f %.2f %.2f zbuf %.3f %.3f (setting %s)",
         s_ps.size(), b.c_str(), s_mixDraws, s_dofOn, s_bokehOn, s_focal[0], s_focal[1], s_focal[2], s_focal[3], s_zbuf[0], s_zbuf[1], g_cfg.dof ? "on" : "off");
     s_binds.clear(); s_mixDraws = s_dofOn = s_bokehOn = 0;
+}
+
+// ------------------------------------------------------------------ lens flares
+// The lens flares (the blue streak lines and star flares on lights indoors, and the flares in the city) are
+// particles the levels place by those lights (VFXPart_FlareInterior...), drawn with the game's ordinary particle
+// shaders, so they are told apart by their texture. With lensFlare off, blended draws with a flare texture are
+// skipped.
+// Debug (dbgFxKeys): Ctrl+F3 lists one frame's blended draws by shader and texture (with the hashes); Ctrl+F5 /
+// Ctrl+F6 skip one of those groups at a time (next / previous), Ctrl+F7 skips every particle draw.
+typedef HRESULT (WINAPI* SetTex_t)(IDirect3DDevice9*, DWORD, IDirect3DBaseTexture9*);
+typedef HRESULT (WINAPI* SetVS_t)(IDirect3DDevice9*, IDirect3DVertexShader9*);
+static SetTex_t o_SetTex; static SetVS_t o_SetVS;
+static IDirect3DBaseTexture9* s_tex0 = nullptr;
+static std::unordered_map<void*, ShaderInfo> s_vs;
+static ShaderInfo s_curVsInfo;
+static DWORD s_rsBlend = 0, s_rsSrc = 2, s_rsDst = 1, s_rsZWrite = 1;
+static std::unordered_map<void*, uint32_t> s_texHash;      // texture -> contents hash (0: not readable)
+// The lens flare textures, by the hash of their top level as the game uploads it (the same bytes as the DDS in
+// the game's packages, so the list was made from those): for each, the full-size texture and the ones the lower
+// texture qualities load (one and two mip levels down), with all its levels or one.
+//   VFXFlareBlue_DA (the blue streak line on interior lights), VFXGlowFlare_DA (star flare, BaseGameplay),
+//   VFXLensFlareHalo_D (ring) and VFXGlowFlare2_D (flare with ghosts) in the city.
+static const uint32_t kFlareTex[] = {
+    0x6e533d9d, 0x80e1b8b0, 0xf3c099e9, 0xd717615b, 0x1cc70f54, 0xdc23301f,   // VFXFlareBlue_DA 256x32
+    0x8cbc09a7, 0xf29b198d, 0x028f287f, 0x10147744, 0x3f51e1fe, 0x1aa4657a,   // VFXGlowFlare_DA 256x256
+    0x3518777a, 0x2a7161fc, 0xe5c4f567, 0xaaa08f60, 0x7c863d10, 0x01378c04,   // VFXLensFlareHalo_D 256x256
+    0xe2109354, 0xdce2d3ee, 0x4eb403bd, 0x417a394e, 0x5f7ee89a, 0x39436526};  // VFXGlowFlare2_D 256x256
+static bool IsFlareTex(uint32_t h) { for (uint32_t f : kFlareTex) if (h && f == h) return true; return false; }
+// The contents hash is taken when the game fills a texture's top level (its own lock of the whole level, before
+// it unlocks it), so the mod never locks a texture itself. Only managed textures of 512x512 or less are hashed
+// (the flare textures are 256 or less).
+static void TexInfo(IDirect3DBaseTexture9* bt, char* info, size_t infoLen) {
+    snprintf(info, infoLen, "?");
+    if (!bt || bt->GetType() != D3DRTYPE_TEXTURE) return;
+    auto* t = (IDirect3DTexture9*)bt;
+    D3DSURFACE_DESC d0;
+    if (FAILED(t->GetLevelDesc(0, &d0))) return;
+    char f[8] = {};
+    if ((DWORD)d0.Format > 0xffff) memcpy(f, &d0.Format, 4); else snprintf(f, sizeof(f), "%d", (int)d0.Format);
+    snprintf(info, infoLen, "%ux%u %s levels %lu pool %d usage 0x%lx", d0.Width, d0.Height, f, t->GetLevelCount(), (int)d0.Pool, d0.Usage);
+}
+static bool HashCandidate(IDirect3DTexture9* t, D3DSURFACE_DESC* out) {
+    D3DSURFACE_DESC d;
+    if (!t || FAILED(t->GetLevelDesc(0, &d))) return false;
+    if (d.Pool != D3DPOOL_MANAGED || d.Width > 512 || d.Height > 512 || d.Width < 4 || d.Height < 4) return false;
+    *out = d;
+    return true;
+}
+static uint32_t HashBits(const D3DSURFACE_DESC& d, DWORD levels, const void* bits, INT pitch) {
+    uint32_t fmt = (uint32_t)d.Format, rows = d.Height, rowBytes;
+    bool dxt1 = fmt == MAKEFOURCC('D', 'X', 'T', '1'), dxt = dxt1 || fmt == MAKEFOURCC('D', 'X', 'T', '2') || fmt == MAKEFOURCC('D', 'X', 'T', '3') ||
+               fmt == MAKEFOURCC('D', 'X', 'T', '4') || fmt == MAKEFOURCC('D', 'X', 'T', '5') || fmt == MAKEFOURCC('A', 'T', 'I', '2');
+    if (dxt) { rows = (d.Height + 3) / 4; rowBytes = (d.Width + 3) / 4 * (dxt1 ? 8 : 16); }
+    else {
+        uint32_t bpp = 4;
+        switch (d.Format) {
+            case D3DFMT_A8: case D3DFMT_L8: case D3DFMT_P8: bpp = 1; break;
+            case D3DFMT_A8L8: case D3DFMT_R5G6B5: case D3DFMT_A1R5G5B5: case D3DFMT_X1R5G5B5: case D3DFMT_A4R4G4B4: case D3DFMT_L16: case D3DFMT_R16F: bpp = 2; break;
+            case D3DFMT_A16B16G16R16: case D3DFMT_A16B16G16R16F: case D3DFMT_G32R32F: bpp = 8; break;
+            case D3DFMT_A32B32G32R32F: bpp = 16; break;
+            default: break;
+        }
+        rowBytes = d.Width * bpp;
+    }
+    if (pitch > 0 && (uint32_t)pitch < rowBytes) rowBytes = (uint32_t)pitch;
+    uint32_t h = 2166136261u;
+    auto mix = [&](const void* p, size_t len) { const uint8_t* b = (const uint8_t*)p; for (size_t i = 0; i < len; ++i) { h ^= b[i]; h *= 16777619u; } };
+    uint32_t hdr[4] = {d.Width, d.Height, fmt, levels};
+    mix(hdr, sizeof(hdr));
+    for (uint32_t y = 0; y < rows; ++y) mix((const uint8_t*)bits + (size_t)y * pitch, rowBytes);
+    return h ? h : 1;
+}
+static CRITICAL_SECTION s_texCs;
+struct PendLock { IDirect3DTexture9* tex; void* bits; INT pitch; };
+static std::unordered_map<void*, PendLock> s_pendLock;   // texture or its top surface -> the game's lock of the top level
+static uint32_t CachedTexHash(IDirect3DBaseTexture9* t) {
+    EnterCriticalSection(&s_texCs);
+    auto it = s_texHash.find(t);
+    uint32_t h = it != s_texHash.end() ? it->second : 0;
+    LeaveCriticalSection(&s_texCs);
+    return h;
+}
+static bool s_texHooks = false;
+void FlareTextureCreated(void* t) {   // a new texture where an old one was: it gets its hash when it is filled
+    if (!s_texHooks) return;
+    EnterCriticalSection(&s_texCs); s_texHash.erase(t); LeaveCriticalSection(&s_texCs);
+}
+typedef HRESULT (WINAPI* TexLock_t)(IDirect3DTexture9*, UINT, D3DLOCKED_RECT*, const RECT*, DWORD);
+typedef HRESULT (WINAPI* TexUnlock_t)(IDirect3DTexture9*, UINT);
+typedef HRESULT (WINAPI* SurfLock_t)(IDirect3DSurface9*, D3DLOCKED_RECT*, const RECT*, DWORD);
+typedef HRESULT (WINAPI* SurfUnlock_t)(IDirect3DSurface9*);
+static TexLock_t o_TexLock; static TexUnlock_t o_TexUnlock; static SurfLock_t o_SurfLock; static SurfUnlock_t o_SurfUnlock;
+static void NotePending(void* key, IDirect3DTexture9* t, const D3DLOCKED_RECT* r) {
+    EnterCriticalSection(&s_texCs); s_pendLock[key] = {t, r->pBits, r->Pitch}; LeaveCriticalSection(&s_texCs);
+}
+static void FinishPending(void* key) {
+    PendLock p{};
+    EnterCriticalSection(&s_texCs);
+    auto it = s_pendLock.find(key);
+    if (it != s_pendLock.end()) { p = it->second; s_pendLock.erase(it); }
+    LeaveCriticalSection(&s_texCs);
+    if (!p.tex || !p.bits) return;
+    D3DSURFACE_DESC d;
+    if (!HashCandidate(p.tex, &d)) return;
+    uint32_t h = HashBits(d, p.tex->GetLevelCount(), p.bits, p.pitch);
+    EnterCriticalSection(&s_texCs); s_texHash[p.tex] = h; LeaveCriticalSection(&s_texCs);
+}
+static HRESULT WINAPI Hk_TexLock(IDirect3DTexture9* t, UINT lv, D3DLOCKED_RECT* r, const RECT* rc, DWORD f) {
+    HRESULT hr = o_TexLock(t, lv, r, rc, f);
+    D3DSURFACE_DESC d;
+    if (SUCCEEDED(hr) && lv == 0 && !rc && r && !(f & D3DLOCK_READONLY) && HashCandidate(t, &d)) NotePending(t, t, r);
+    return hr;
+}
+static HRESULT WINAPI Hk_TexUnlock(IDirect3DTexture9* t, UINT lv) {
+    if (lv == 0) FinishPending(t);
+    return o_TexUnlock(t, lv);
+}
+static const GUID kIID_Tex9 = {0x85c31227, 0x3de5, 0x4f00, {0x9b, 0x3a, 0xf1, 0x1a, 0xc3, 0x8c, 0x18, 0xb5}};
+static HRESULT WINAPI Hk_SurfLock(IDirect3DSurface9* s, D3DLOCKED_RECT* r, const RECT* rc, DWORD f) {
+    HRESULT hr = o_SurfLock(s, r, rc, f);
+    if (SUCCEEDED(hr) && !rc && r && !(f & D3DLOCK_READONLY)) {
+        IDirect3DTexture9* t = nullptr;
+        if (SUCCEEDED(s->GetContainer(kIID_Tex9, (void**)&t)) && t) {
+            D3DSURFACE_DESC d, sd;
+            IDirect3DSurface9* top = nullptr;
+            if (HashCandidate(t, &d) && SUCCEEDED(s->GetDesc(&sd)) && sd.Width == d.Width && sd.Height == d.Height) NotePending(s, t, r);
+            (void)top;
+            t->Release();
+        }
+    }
+    return hr;
+}
+static HRESULT WINAPI Hk_SurfUnlock(IDirect3DSurface9* s) {
+    FinishPending(s);
+    return o_SurfUnlock(s);
+}
+static void TexHooksInstall(IDirect3DDevice9* dev) {
+    IDirect3DTexture9* t = nullptr;
+    if (FAILED(dev->CreateTexture(8, 8, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &t, nullptr)) || !t) { Log("Lens flares: no texture to hook"); return; }
+    void* p;
+    if ((p = VtableHook(t, 19, (void*)&Hk_TexLock))) o_TexLock = (TexLock_t)p;
+    if ((p = VtableHook(t, 20, (void*)&Hk_TexUnlock))) o_TexUnlock = (TexUnlock_t)p;
+    IDirect3DSurface9* s = nullptr;
+    if (SUCCEEDED(t->GetSurfaceLevel(0, &s)) && s) {
+        if ((p = VtableHook(s, 13, (void*)&Hk_SurfLock))) o_SurfLock = (SurfLock_t)p;
+        if ((p = VtableHook(s, 14, (void*)&Hk_SurfUnlock))) o_SurfUnlock = (SurfUnlock_t)p;
+        s->Release();
+    }
+    t->Release();
+    s_texHooks = o_TexLock && o_TexUnlock && o_SurfLock && o_SurfUnlock;
+    Log("Lens flares: texture uploads %s", s_texHooks ? "hashed" : "not hooked");
+}
+static bool IsParticleDraw() { return (s_curVsInfo.tags & kParticleVS) != 0; }
+// census (debug)
+struct FlareGroup { uint32_t ps, vs; void* tex; DWORD src, dst; bool particle; int draws; };
+static int s_flLog = 0;                   // 1 armed, 2 this frame
+static std::vector<FlareGroup> s_flGroups, s_flLast;
+static int s_flSkip = -1;                 // index into s_flLast
+static bool s_flSkipAllParticles = false;
+static void FlareLogDraw() {
+    if (s_flLog != 2 || !s_rsBlend) return;
+    for (auto& g : s_flGroups)
+        if (g.ps == s_curInfo.hash && g.vs == s_curVsInfo.hash && g.tex == s_tex0 && g.src == s_rsSrc && g.dst == s_rsDst) { ++g.draws; return; }
+    s_flGroups.push_back({s_curInfo.hash, s_curVsInfo.hash, s_tex0, s_rsSrc, s_rsDst, IsParticleDraw(), 1});
+}
+static void FlareLogFrame() {
+    if (s_flLog == 2) {
+        Log("Blended draws: %zu groups", s_flGroups.size());
+        int i = 0;
+        for (auto& g : s_flGroups) {
+            char info[160] = "no texture";
+            if (g.tex) TexInfo((IDirect3DBaseTexture9*)g.tex, info, sizeof(info));
+            uint32_t h = g.tex ? CachedTexHash((IDirect3DBaseTexture9*)g.tex) : 0;
+            Log("  [%d] %d draws: ps %08x vs %08x%s blend %lu/%lu tex %p %s hash %08x%s", i++, g.draws, g.ps, g.vs, g.particle ? " (particle)" : "",
+                g.src, g.dst, g.tex, info, h, IsFlareTex(h) ? " LENS FLARE" : "");
+        }
+        s_flLast = s_flGroups; s_flGroups.clear(); s_flLog = 0; s_flSkip = -1;
+    } else if (s_flLog == 1) s_flLog = 2;
+}
+static bool FlareSkip() {
+    if (s_flSkipAllParticles && IsParticleDraw()) return true;
+    if (s_flSkip >= 0 && s_flSkip < (int)s_flLast.size()) {
+        const FlareGroup& g = s_flLast[s_flSkip];
+        if (g.ps == s_curInfo.hash && g.tex == s_tex0 && g.vs == s_curVsInfo.hash) return true;
+    }
+    if (g_cfg.lensFlare || !s_tex0 || !s_rsBlend) return false;
+    return IsFlareTex(CachedTexHash(s_tex0));
+}
+// Ctrl+F8 (after Ctrl+F3): one frame with nothing skipped, then one frame without each listed group in turn, then
+// one with nothing skipped again, each saved whole (960x540, before TAA) as cap_fl<set>_<i>.raw.
+static int s_flSweep = -2, s_flSweepSet = 0;
+void PostFxCaptureSmall(IDirect3DDevice9* dev, const wchar_t* name);
+void FlareSweepCapture(IDirect3DDevice9* dev) {
+    if (s_flSweep < -1) return;
+    wchar_t nm[64]; swprintf(nm, 64, L"cap_fl%d_%02d.raw", s_flSweepSet, s_flSweep + 1);
+    PostFxCaptureSmall(dev, nm);
+    int n = (int)s_flLast.size();
+    ++s_flSweep;
+    if (s_flSweep > n) { s_flSweep = -2; s_flSkip = -1; Log("Flare sweep %d done (%d groups)", s_flSweepSet, n); return; }
+    s_flSkip = s_flSweep < n ? s_flSweep : -1;
+}
+static void FlareKeys() {
+    if (!g_cfg.dbgFxKeys || !(GetAsyncKeyState(VK_CONTROL) & 0x8000)) return;
+    static bool f3 = false, f5 = false, f6 = false, f7 = false;
+    bool k3 = (GetAsyncKeyState(VK_F3) & 0x8000) != 0, k5 = (GetAsyncKeyState(VK_F5) & 0x8000) != 0;
+    bool k6 = (GetAsyncKeyState(VK_F6) & 0x8000) != 0, k7 = (GetAsyncKeyState(VK_F7) & 0x8000) != 0;
+    if (k3 && !f3 && !s_flLog) { s_flLog = 1; Log("Blended draw list requested"); }
+    if ((k5 && !f5) || (k6 && !f6)) {
+        int n = (int)s_flLast.size();
+        s_flSkip += k5 ? 1 : -1;
+        if (s_flSkip >= n) s_flSkip = -1;
+        if (s_flSkip < -1) s_flSkip = n - 1;
+        if (s_flSkip >= 0 && s_flSkip < n) Log("Debug skipping group [%d]: ps %08x vs %08x tex %p", s_flSkip, s_flLast[s_flSkip].ps, s_flLast[s_flSkip].vs, s_flLast[s_flSkip].tex);
+        else { s_flSkip = -1; Log("Debug skipping no group"); }
+    }
+    static bool f8 = false;
+    bool k8 = (GetAsyncKeyState(VK_F8) & 0x8000) != 0;
+    if (k8 && !f8 && s_flSweep < -1 && !s_flLast.empty()) { s_flSweep = -1; s_flSkip = -1; ++s_flSweepSet; Log("Flare sweep %d: %zu groups", s_flSweepSet, s_flLast.size()); }
+    f8 = k8;
+    static bool f9 = false;
+    bool k9 = (GetAsyncKeyState(VK_F9) & 0x8000) != 0;
+    if (k9 && !f9) { g_cfg.lensFlare = !g_cfg.lensFlare; Log("Debug lens flare %s", g_cfg.lensFlare ? "on" : "off"); }
+    f9 = k9;
+    if (k7 && !f7) { s_flSkipAllParticles = !s_flSkipAllParticles; Log("Debug particles %s", s_flSkipAllParticles ? "hidden" : "shown"); }
+    f3 = k3; f5 = k5; f6 = k6; f7 = k7;
 }
 
 // ------------------------------------------------------------------ device hooks
@@ -451,8 +693,27 @@ static HRESULT WINAPI Hk_CreatePS(IDirect3DDevice9* d, const DWORD* fn, IDirect3
 }
 static HRESULT WINAPI Hk_CreateVS(IDirect3DDevice9* d, const DWORD* fn, IDirect3DVertexShader9** out) {
     HRESULT hr = o_CreateVS(d, fn, out);
-    if (SUCCEEDED(hr) && out && *out && g_cfg.dbgShaderDump) Describe(fn, false);
+    if (SUCCEEDED(hr) && out && *out) {
+        ShaderInfo s = Describe(fn, false);
+        EnterCriticalSection(&s_cs);
+        s_vs[*out] = s;
+        LeaveCriticalSection(&s_cs);
+    }
     return hr;
+}
+static HRESULT WINAPI Hk_SetVS(IDirect3DDevice9* d, IDirect3DVertexShader9* vs) {
+    s_curVsInfo = ShaderInfo();
+    if (vs) {
+        EnterCriticalSection(&s_cs);
+        auto it = s_vs.find(vs);
+        if (it != s_vs.end()) s_curVsInfo = it->second;
+        LeaveCriticalSection(&s_cs);
+    }
+    return o_SetVS(d, vs);
+}
+static HRESULT WINAPI Hk_SetTex(IDirect3DDevice9* d, DWORD stage, IDirect3DBaseTexture9* t) {
+    if (stage == 0) s_tex0 = t;
+    return o_SetTex(d, stage, t);
 }
 static HRESULT WINAPI Hk_SetPS(IDirect3DDevice9* d, IDirect3DPixelShader9* ps) {
     s_curPs = ps;
@@ -516,14 +777,18 @@ static HRESULT WINAPI Hk_SetPSF(IDirect3DDevice9* d, UINT start, const float* f,
     }
     return o_SetPSF(d, start, f, n);
 }
-static HRESULT WINAPI Hk_DrawP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, UINT b) { NoteDraw(); ShadowLogDraw(); ShadowJit j(d); BokehOff g(d); FxTest x(d); if (x.skip) return D3D_OK; return o_DrawP(d, t, a, b); }
-static HRESULT WINAPI Hk_DrawIP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, INT a, UINT b, UINT c, UINT e, UINT f) { NoteDraw(); ShadowLogDraw(); ShadowJit j(d); BokehOff g(d); FxTest x(d); if (x.skip) return D3D_OK; return o_DrawIP(d, t, a, b, c, e, f); }
-static HRESULT WINAPI Hk_DrawPUP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, const void* b, UINT c) { NoteDraw(); ShadowLogDraw(); ShadowJit j(d); BokehOff g(d); FxTest x(d); if (x.skip) return D3D_OK; return o_DrawPUP(d, t, a, b, c); }
+static HRESULT WINAPI Hk_DrawP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, UINT b) { NoteDraw(); ShadowLogDraw(); FlareLogDraw(); if (FlareSkip()) return D3D_OK; ShadowJit j(d); BokehOff g(d); FxTest x(d); if (x.skip) return D3D_OK; return o_DrawP(d, t, a, b); }
+static HRESULT WINAPI Hk_DrawIP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, INT a, UINT b, UINT c, UINT e, UINT f) { NoteDraw(); ShadowLogDraw(); FlareLogDraw(); if (FlareSkip()) return D3D_OK; ShadowJit j(d); BokehOff g(d); FxTest x(d); if (x.skip) return D3D_OK; return o_DrawIP(d, t, a, b, c, e, f); }
+static HRESULT WINAPI Hk_DrawPUP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, const void* b, UINT c) { NoteDraw(); ShadowLogDraw(); FlareLogDraw(); if (FlareSkip()) return D3D_OK; ShadowJit j(d); BokehOff g(d); FxTest x(d); if (x.skip) return D3D_OK; return o_DrawPUP(d, t, a, b, c); }
 typedef HRESULT (WINAPI* SetRS_t)(IDirect3DDevice9*, D3DRENDERSTATETYPE, DWORD);
 static SetRS_t o_SetRS;
 static DWORD ScaleBias(DWORD v);
 static HRESULT WINAPI Hk_SetRS(IDirect3DDevice9* d, D3DRENDERSTATETYPE s, DWORD v) {
     if (s == D3DRS_DEPTHBIAS) s_rawConst = v;
+    else if (s == D3DRS_ALPHABLENDENABLE) s_rsBlend = v;
+    else if (s == D3DRS_SRCBLEND) s_rsSrc = v;
+    else if (s == D3DRS_DESTBLEND) s_rsDst = v;
+    else if (s == D3DRS_ZWRITEENABLE) s_rsZWrite = v;
     if (s == D3DRS_SLOPESCALEDEPTHBIAS) s_rawSlope = v;
     if (s == D3DRS_DEPTHBIAS || s == D3DRS_SLOPESCALEDEPTHBIAS) v = ScaleBias(v);
     if (g_cfg.dbgFxKeys && (s == D3DRS_DEPTHBIAS || s == D3DRS_SLOPESCALEDEPTHBIAS)) {
@@ -561,6 +826,8 @@ void ShadersInstall(IDirect3DDevice9* dev) {
     if (once) return;
     once = true;
     InitializeCriticalSection(&s_cs);
+    InitializeCriticalSection(&s_texCs);
+    TexHooksInstall(dev);
     void* p;
     if ((p = VtableHook(dev, 106, (void*)&Hk_CreatePS))) o_CreatePS = (CreatePS_t)p;
     if ((p = VtableHook(dev, 107, (void*)&Hk_SetPS))) o_SetPS = (SetPS_t)p;
@@ -578,8 +845,9 @@ void ShadersInstall(IDirect3DDevice9* dev) {
         if ((p = VtableHook(dev, 94, (void*)&Hk_SetVSF))) o_SetVSF = (SetVSF_t)p;
         Log("Debug lighting test keys on (F10, F11)");
     }
-    if (g_cfg.dbgShaderDump) {
-        if ((p = VtableHook(dev, 91, (void*)&Hk_CreateVS))) o_CreateVS = (CreateVS_t)p;
-        Log("Shaders: catalogue and depth of field counts on (dbgShaderDump)");
-    }
+    // lens flares: which particle draw uses which texture
+    if ((p = VtableHook(dev, 91, (void*)&Hk_CreateVS))) o_CreateVS = (CreateVS_t)p;
+    if ((p = VtableHook(dev, 92, (void*)&Hk_SetVS))) o_SetVS = (SetVS_t)p;
+    if ((p = VtableHook(dev, 65, (void*)&Hk_SetTex))) o_SetTex = (SetTex_t)p;
+    if (g_cfg.dbgShaderDump) Log("Shaders: catalogue and depth of field counts on (dbgShaderDump)");
 }

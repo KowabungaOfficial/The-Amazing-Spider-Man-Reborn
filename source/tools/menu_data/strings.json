@@ -660,5 +660,63 @@
   "it": "ORIGINALI",
   "ru": "ИСХОДНЫЕ",
   "es": "ORIGINALES"
+ },
+ "ASMR_LENS_FLARE": {
+  "en": "LENS FLARE",
+  "fr": "REFLETS D'OBJECTIF",
+  "de": "LINSENREFLEXE",
+  "it": "RIFLESSI OBIETTIVO",
+  "ru": "БЛИКИ ОБЪЕКТИВА",
+  "es": "DESTELLOS DE LENTE"
+ },
+ "ASMR_LIP_SYNC": {
+  "en": "LIP SYNC",
+  "fr": "SYNCHRO LABIALE",
+  "de": "LIPPENSYNCHRONITÄT",
+  "it": "SINCRONIA LABIALE",
+  "ru": "СИНХРОНИЗАЦИЯ ГУБ",
+  "es": "SINCRONÍA LABIAL"
+ },
+ "ASMR_MS_M60": {
+  "en": "-60 MS"
+ },
+ "ASMR_MS_M40": {
+  "en": "-40 MS"
+ },
+ "ASMR_MS_M20": {
+  "en": "-20 MS"
+ },
+ "ASMR_MS_0": {
+  "en": "0 MS"
+ },
+ "ASMR_MS_20": {
+  "en": "20 MS"
+ },
+ "ASMR_MS_40": {
+  "en": "40 MS"
+ },
+ "ASMR_MS_60": {
+  "en": "60 MS"
+ },
+ "ASMR_MS_80": {
+  "en": "80 MS"
+ },
+ "ASMR_MS_100": {
+  "en": "100 MS"
+ },
+ "ASMR_MS_120": {
+  "en": "120 MS"
+ },
+ "ASMR_MS_140": {
+  "en": "140 MS"
+ },
+ "ASMR_MS_160": {
+  "en": "160 MS"
+ },
+ "ASMR_MS_180": {
+  "en": "180 MS"
+ },
+ "ASMR_MS_200": {
+  "en": "200 MS"
  }
 }

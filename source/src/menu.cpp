@@ -28,13 +28,17 @@ static float s_fps = 0, s_ms = 0;
 
 static LRESULT CALLBACK AsmrWndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_MOUSEMOVE) s_lastMouseMsg = GetTickCount();
-    if (m == WM_KEYDOWN && w == VK_F8 && g_cfg.dbgTaaKeys && !(l & 0x40000000)) PostFxCaptureStart((GetKeyState(VK_SHIFT) & 0x8000) != 0);
-    if (m == WM_KEYDOWN && w == VK_F12 && g_cfg.dbgTaaKeys && !(l & 0x40000000)) {
+    if (m == WM_KEYDOWN && w == VK_F8 && g_cfg.dbgTaaKeys && !(l & 0x40000000) && !(GetKeyState(VK_CONTROL) & 0x8000)) PostFxCaptureStart((GetKeyState(VK_SHIFT) & 0x8000) != 0);
+    if (m == WM_KEYDOWN && w == VK_F12 && g_cfg.dbgTaaKeys && !(l & 0x40000000) && (GetKeyState(VK_CONTROL) & 0x8000)) {
+        g_cfg.taaSharp = g_cfg.taaSharp < 0.25f ? 0.5f : g_cfg.taaSharp < 0.75f ? 1.f : 0.f;   // debug: TAA sharpness 0 / 50 / 100%
+        char t[40]; snprintf(t, sizeof(t), "TAA sharpness %d%%", (int)lroundf(g_cfg.taaSharp * 100.f));
+        Log("Debug %s", t); MenuNote(t);
+    } else if (m == WM_KEYDOWN && w == VK_F12 && g_cfg.dbgTaaKeys && !(l & 0x40000000)) {
         extern int g_taaStrengthDbg; static const char* n[] = {"setting", "normal", "strong", "very strong"};
         g_taaStrengthDbg = (g_taaStrengthDbg + 2) % 4 - 1;
         Log("Debug TAA strength: %s", n[g_taaStrengthDbg + 1]); MenuNote(n[g_taaStrengthDbg + 1]);
     }
-    if (m == WM_KEYDOWN && w == VK_F9 && g_cfg.dbgTaaKeys && !(l & 0x40000000)) {
+    if (m == WM_KEYDOWN && w == VK_F9 && g_cfg.dbgTaaKeys && !(l & 0x40000000) && !(GetKeyState(VK_CONTROL) & 0x8000)) {
         static const char* names[7] = {"TAA test: new TAA", "TAA test: TAA of 1.04", "TAA test: TAA off", "TAA test: new TAA, no jitter",
                                        "TAA test: frame pairing (big x offsets)", "TAA test: frame pairing (big y offsets)",
                                        "TAA test: show where the moving-object check acts (red)"};
@@ -347,6 +351,7 @@ static void TabGraphics() {
     Check("Bloom", &g_cfg.bloom);
     Check("Heat haze", &g_cfg.heat);
     Check("Halo glow", &g_cfg.halo);
+    Check("Lens flare", &g_cfg.lensFlare, "The blue streak lines and star flares on lights, and the lens flares in the city.");
     Check("Compatible shadow filtering", &g_cfg.shadowNoPCF,
           "Turn on if shadows flicker, look blocky or vanish (mostly an AMD / Intel problem on DirectX 9).");
     if (s_changed) g_cfg.preset = 5;
@@ -397,7 +402,6 @@ static void TabPostFx() {
 
     int before = s_changed; s_changed = false;
     ImGui::SeparatorText("Detail");
-    SliderF("Sharpening", &g_cfg.sharpen, 0.f, 1.f, "%.2f", "Contrast-adaptive sharpening: restores detail without halos. With TAA on, TAA sharpness is used instead.");
     Check("FXAA (mod)", &g_cfg.fxaa, "Smooths edges after the game. Use with the game's anti-aliasing off for a sharper result.");
     if (Check("Chromatic aberration", &g_cfg.chromaOn, "Color fringes toward the screen edges, like a cheap lens.") && g_cfg.chromaOn && g_cfg.chroma <= 0.f) g_cfg.chroma = 0.25f;
     ImGui::BeginDisabled(!g_cfg.chromaOn);
@@ -487,6 +491,15 @@ static void TabFixes() {
           "Cutscenes take their timing from their soundtrack, which the game reads in whole milliseconds, so the picture moved in "
           "uneven steps and now and then stood still for a frame. With this on they move by the frame time and are steered "
           "gently toward the soundtrack, so they stay in step with the voices.");
+    {
+        ImGui::BeginDisabled(!g_cfg.smoothCutscenes);
+        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.55f);
+        if (ImGui::SliderInt("Lip sync (ms)", &g_cfg.lipSyncMs, -100, 300, "%d ms")) Changed();
+        Tip("How far cutscene pictures are held behind their soundtrack. The game's sound reaches the speakers about 100 ms "
+            "after the point it reports, so faces moved ahead of their voices. Raise it if mouths still move before the "
+            "words, lower it if they move after. Works with Smooth cutscenes.");
+        ImGui::EndDisabled();
+    }
     Check("Fix the screen shape", &g_cfg.aspectFix,
           "Gives the game the picture's real shape. Without it, ultrawide and windowed screens stretch the menus and HUD.");
     Check("Skip start-up movies", &g_cfg.skipIntros, "Marvel, Columbia, Activision and Beenox logos and the Oscorp intro. The five files in "

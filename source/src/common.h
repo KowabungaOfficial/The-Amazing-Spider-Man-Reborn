@@ -16,7 +16,7 @@
 #include <vector>
 
 #define ASMR_NAME    "Amazing Spider-Man Reborn"
-#define ASMR_VERSION "1.08"
+#define ASMR_VERSION "1.09"
 
 // ---------------------------------------------------------------- logging
 void Log(const char* fmt, ...);
@@ -44,6 +44,8 @@ struct Settings {
     int   fpsCap      = 0;     // 0 = match refresh rate
     int   showFps     = 0;
     float fov         = 0.f;   // 0 = game default, else horizontal degrees for the standard camera
+    int   lensFlare = 1;         // the lights' lens flare particles (streaks and glows)
+    int   menuHoverTabs = 1;     // Settings screen: hovering a tab's rows enters it, hovering a title leaves the rows
     int   fovLockCutscenes = 1; // keep the game's own FOV while a story cutscene plays
     float fovBaseV    = 0.f;   // 0 = the game's own 45 degree standard camera; otherwise a custom reference
     // game graphics (written to the registry for the engine)
@@ -64,6 +66,7 @@ struct Settings {
     int cityLife      = 3;     // 1..3
     int shadowNoPCF   = 0;
     int shadowTapFix  = 1;     // lit materials' shadow filter: 0 game's (one tap), 1 four taps, strength kept, 2 four taps, full strength
+    int shadowPerLight = 1;    // with shadowFullBoxes: the shadow map twice shadowRes, so each light's shadow is shadowRes
     int shadowFullBoxes = 1;   // every shadowed light uses its whole quarter of the shadow map
     int shadowAA      = 1;     // with TAA: move shadow lookups by a sub-texel amount each frame (smooth shadow edges)
     float shadowAAWidth = 1.5f; // how far, in shadow-map texels
@@ -131,6 +134,7 @@ struct Settings {
     int   steadyTime   = 1;    // give the game the frame period when frames come at a steady rate
     int   physSync     = 1;    // physics steps once per frame instead of at a fixed 60 Hz
     int   smoothCutscenes = 1; // cutscenes move by the frame time, kept in step with their soundtrack
+    int   lipSyncMs = 100;     // with smoothCutscenes: the picture this many ms behind the soundtrack's position (sound output delay)
     int   aspectFix    = 1;    // give the game the picture's real shape (ultrawide and other shapes)
     int   firstRunDone = 0;
     // debugging switches ([Debug] in the ini)

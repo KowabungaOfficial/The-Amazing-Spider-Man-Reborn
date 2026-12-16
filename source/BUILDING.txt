@@ -48,7 +48,10 @@ Design notes
     - shadow resolution: the shadow map size comes from immediates at
       0x412806/0x412817/0x41281e and 0x5b3ff6/0x5b4007/0x5b400e (1024, 1024,
       2048, 4096 by shadow quality); a chosen size replaces them before the
-      renderer creates the map
+      renderer creates the map. 1.09: with shadowFullBoxes and shadowPerLight
+      the map is twice the chosen size (at most 16384), so each light's
+      quarter is the chosen size. Nothing on the CPU side is sized by it
+      (0xa014cc readers: bias setup 0x53ae34, shader constants, viewports)
     - shadow bias (1.07): only the shadow passes set D3DRS_DEPTHBIAS and
       D3DRS_SLOPESCALEDEPTHBIAS (from per-light values; sun slope -0.5 /
       const -2.5e-6, other lights -2 / -2.38e-7; they are drawn with back
@@ -78,9 +81,44 @@ Design notes
       read as lit), leaving one 2x2 tap and a quarter of the shadow strength.
       shadowTapFix=1 fills in the size and scales kf4LightN_AttenuationShadowMap.x
       (c34, c40, c46, c52) by 0.25 for that draw, so the strength stays the same.
-    - shadow smoothing: per frame an R2-sequence offset of up to
-      shadowAAWidth texels is added to c65..c68 .zw for every shadow-reading
-      draw (restored after the draw); TAA integrates it.
+    - shadow smoothing: per frame an offset of up to shadowAAWidth texels is
+      added to c65..c68 .zw for every shadow-reading draw (restored after the
+      draw); TAA integrates it. 1.09: eight points of a rook pattern in mirrored
+      pairs, (1,-5) (-1,5) (3,7) (-3,-7) (5,1) (-5,-1) (7,-3) (-7,3) / 16, so
+      any two frames average to zero (1.08's 64-point R2 sequence drifted
+      slowly and showed as flicker where TAA keeps little history)
+    - lens flares (1.09, shaders.cpp): VFXPart_FlareInterior* particles and
+      the city's flares use their own textures. Every managed texture up to
+      512x512 gets an FNV-1a hash of its top level (seeded with width,
+      height, format and level count) when the game fills it (hooks on the
+      texture's and surface's LockRect/UnlockRect: the mod never locks a
+      texture itself). The bytes are the DDS data in the packages, so the
+      list in kFlareTex was made offline with tools/ddshash.c over the
+      unpacked BaseGameplay and Manhattan packages (pkz_unpack.py):
+      VFXFlareBlue_DA, VFXGlowFlare_DA, VFXLensFlareHalo_D, VFXGlowFlare2_D,
+      each at full size and one and two mip levels down. With lensFlare=0
+      blended draws with those textures are skipped. Debug (dbgFxKeys):
+      Ctrl+F3 lists one frame's blended draws (shaders, blend, texture, hash,
+      LENS FLARE mark), Ctrl+F8 then saves one frame without each of them
+      (cap_fl<set>_<i>.raw, 960x540, before TAA), Ctrl+F5/F6 skip one group,
+      Ctrl+F7 hides all particles, Ctrl+F9 toggles lens flares
+    - lip sync (1.09, patches.cpp Hk_TrackDelta): the scene follows the
+      soundtrack position less lipSyncMs (default 100: Wwise's DirectSound
+      sink buffers about four 1024-sample frames at 48 kHz, then Windows
+      mixes). When the soundtrack stops, the scene plays up to its end
+    - controllers (1.09, input.cpp): ASMReborn\gamecontrollerdb.txt is the
+      Windows part of SDL_GameControllerDB (zlib licence; taken from
+      github.com/mdqinc/SDL_GameControllerDB master on 2026-12-16), loaded
+      with SDL_GameControllerAddMappingsFromFile. A joystick with no mapping
+      and at least 8 buttons and 2 axes gets a generic DirectInput mapping;
+      SDL_JOYDEVICEADDED rescans; an Xbox-type pad is used through SDL when
+      XInput sees no pad at all
+    - Settings hover (1.09, nativemenu.cpp Hk_CEvent): the screen sends event
+      0xa8 every frame with the entity under the cursor. In the tab list a
+      row of the shown tab posts the game's accept message (0x3b, as a click
+      on the tab does); inside a tab another tab's title posts back (0x3c). A
+      title counts after 120 ms on it, and only while the cursor has moved in
+      the last 250 ms
     - in the first chapter's hallway the lights' boxes were 1024..4096 px at
       8192; characters receive their shadows from the screen-space mask passes
       (9-tap bilinear PCF), the lit-material path had its shadow amounts at 0
@@ -161,7 +199,8 @@ Design notes
       capture (6 frames shown / before TAA / TAA); F3 one-frame shadow dump
       (shadow constants per draw, cascade matrices, shadow viewports); F2
       shadow smoothing width; Ctrl+F2 shadow fix modes (game's own, taps,
-      taps full strength, taps + full boxes); F12 TAA strength)
+      taps full strength, taps + full boxes); F12 TAA strength; Ctrl+F12 TAA
+      sharpness 0/50/100%)
     - XInput/DirectInput/window/file hooks sit in the system DLLs (MinHook);
       the start-up movies are renamed to *.asmr-off (1.06); the file hook is
       only a fallback and is removed after a few seconds,
