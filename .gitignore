@@ -1,0 +1,5 @@
+source/deps/
+source/out/
+*.log
+*.ini
+__pycache__/

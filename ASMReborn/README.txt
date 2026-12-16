@@ -1,0 +1,378 @@
+Amazing Spider-Man Reborn 1.08
+==============================
+
+Modern PC fixes and options for The Amazing Spider-Man (2012, Beenox).
+
+All settings are in the game: press F1, or Back + Start on a controller
+(Share + Options on PlayStation). The menu works with a controller,
+keyboard or mouse. The video and graphics settings are also in the game's
+own Settings menu, in two new tabs (VIDEO and GRAPHICS), in all six of the
+game's languages.
+
+
+NEW IN 1.08
+-----------
+- Sharp shadows on characters: shadows cast onto characters (a collar onto a
+  lab coat, hair onto a face) were coarse whatever the shadow resolution.
+  Each shadowed light has a quarter of the shadow map, but the game drew most
+  lights into only a quarter or half of that space (in an 8192 map, 1024 or
+  2048 pixels per light). Every light now uses its whole quarter, so these
+  shadows have 2 to 4 times the detail. Done in the graphics calls, without
+  changing the game's code. GRAPHICS tab: CHARACTER SHADOWS (Original/Sharp).
+- Characters' shadow filter: the game sends characters' shaders a shadow map
+  size of 0, so three of their four filter taps missed and their shadows
+  showed hard steps. The size is filled in; the shadows stay as dark as
+  before.
+- Shadow smoothing (anti-aliased shadow edges): with TAA on, the shadow
+  lookups move a fraction of a shadow-map texel each frame and TAA blends the
+  stair-steps into a smooth edge. GRAPHICS tab: SHADOW SMOOTHING
+  (Off/Normal/High).
+- TAA strength (VIDEO tab): Normal (as in 1.06), Strong (new default) or Very
+  strong. Stronger keeps more of the past frames, which calms the grain of
+  cut-out hair, also while a character talks or turns (the check that keeps
+  trails off fast-moving characters now acts more gently there).
+- Lock FOV in cutscenes is now on by default.
+- The red note at start-up now just says "The Amazing Spider-Man Reborn" and
+  the version (F1 or Back + Start still opens the mod's menu).
+- 1.07's shadow bias fix only worked with the debug options on; it now always
+  works.
+
+NEW IN 1.07
+-----------
+- Shadows on faces and clothes: with shadow resolution above 2048 (4096 or
+  8192), faces and clothes shadowed themselves where the sun only grazes
+  them: small hard-edged marks on cheeks and beside the nose, and thin dark
+  streaks along sleeves (Gwen at the start of the first chapter, the man in
+  the dark suit after the Rhino is led past). The game's shadow bias is
+  counted in shadow-map pixels, so a bigger map made it 2 to 4 times
+  smaller. It now grows with the map, which gives back the amount the game
+  was tuned for: the marks are gone and the shadows keep their sharpness.
+  On by default; "Shadow bias follows resolution" in the F1 menu (Graphics)
+  or shadowBiasFix=0 in ASMReborn.ini turns it off.
+
+NEW IN 1.06
+-----------
+- Controllers in Settings: the VIDEO and GRAPHICS tabs (and every other tab)
+  work with a controller, and holding a direction keeps moving or changing.
+  PlayStation, Switch and other non-Xbox pads no longer freeze the game on a
+  black screen at start.
+- Smooth cutscenes: cutscenes took their timing from their soundtrack in
+  uneven whole-millisecond steps and stood still for a frame now and then;
+  they now move evenly and stay in step with the voices.
+- Render scale (50 to 200%) in VIDEO and in the F1 menu.
+- Depth of field: the setting now really turns the blur off.
+- Skip start-up movies renames the five movies, so nothing plays at all;
+  turning it off puts them back.
+- Ultrawide: the sides of the screen no longer flicker during loading.
+- TAA: fast-moving characters (punches, swings) leave less of a trail.
+
+INSTALL
+-------
+1. Copy d3d9.dll and the ASMReborn folder next to Game.exe.
+2. Start Game.exe. Starting ASMLauncher.exe or the game from Steam also works:
+   the old launcher is skipped (hold Shift while starting to see it).
+
+On the first start the mod does two one-time jobs on its own, then the game
+starts normally:
+  - the 4GB patch: Game.exe gets the "large address aware" flag so the
+    32-bit game can use 4 GB of memory (fewer random crashes). The original
+    is kept as Game.exe.4gb-backup, and the game restarts once into the
+    patched copy. (ASMReborn\4GB-Patch.exe still does the same by hand.)
+  - the Settings menu tabs: the new tabs' data goes into Data\Common.pkz.
+    Only its first 0.5 MB changes; those original bytes are kept in
+    ASMReborn\backup.
+Both can be turned off in the mod's menu (Fixes tab).
+
+UNINSTALL
+  1. In the mod's menu, Fixes tab, turn off "VIDEO and GRAPHICS tabs in the
+     game's Settings menu", quit, and start the game once: Common.pkz is put
+     back exactly as it was. (Or set nativeRows=0 in ASMReborn\ASMReborn.ini
+     and start once.)
+  2. Delete d3d9.dll and the ASMReborn folder.
+  3. Optional: delete Game.exe and rename Game.exe.4gb-backup to Game.exe.
+
+
+WHAT IT DOES
+------------
+Renderer
+  - Vulkan through DXVK by default, with a switch back to DirectX 9
+  - Falls back to DirectX 9 on its own when no Vulkan driver is found
+
+Display
+  - Any resolution, including 4K and ultrawide, with the correct aspect
+    ratio and field of view instead of a stretched picture
+  - Ultrawide and other non-16:9 screens: menus, text, the HUD, loading
+    screens and videos keep their 16:9 shape, centred, instead of being
+    stretched to the screen's width (the game took its screen shape from
+    the window it first opened, not from the picture)
+  - Fullscreen at any refresh rate, borderless window, or windowed
+  - Render scale, 50 to 200%: the game draws at that share of the screen's
+    resolution and the picture is scaled to the screen (above 100% sharper
+    and smoother, below faster). A scale other than 100% runs as a
+    borderless window. The mouse is mapped to match
+  - Ultrawide and other non-16:9 screens: loading screens cover only the
+    16:9 middle while the game already draws the level behind them, so the
+    sides used to flicker with pieces of the level; they now stay black
+    while a loading screen is up
+  - The launcher is no longer needed: no greyed-out Launch button, no 2 GB
+    video memory bar, no 800x600 fallback
+
+Frame rate and camera
+  - 60 FPS cap removed: 30 to 500 FPS, or match your refresh rate. The mod
+    switches on the engine's own "frameTime" option and gives it the real
+    frame time, so the game speed stays right at any frame rate
+  - Checked by recording the game: the opening Oscorp sequence played at
+    120 FPS and at 60 FPS stays within one frame of each other over more
+    than three minutes (no speed-up or slow-down), and the engine runs
+    exactly one update per frame shown, each given the same frame time
+  - Precise frame pacing instead of the engine's 1 ms Sleep steps. With VSync
+    on at the display's refresh rate (the default), VSync alone paces the
+    frames: measured at 120 Hz, every frame the game makes is shown exactly
+    once
+  - Steady frame time: when frames are shown at a steady rate (VSync or the
+    frame limiter), the game is given exactly the frame period instead of
+    a measurement that wobbles by a few tenths of a millisecond, so the
+    camera, Spider-Man and animations advance the same amount every frame.
+    Measured differences are paid back slowly, so the game never drifts
+    from real time
+  - Physics at the frame rate: the game steps its physics in fixed 1/60 s
+    steps without smoothing between them, so above 60 FPS physics objects
+    moved only on some frames. The physics now steps once per frame (and
+    still at 60 Hz when the frame rate drops below 60)
+  - Field of view from 50 to 120 degrees (horizontal), applied instantly.
+    It widens the world and cutscene camera only: menus, loading screens
+    and the HUD, which the game draws as small 3D scenes, keep their size
+  - Cutscene FOV lock (on by default): story cutscenes keep the game's own
+    framing, and your field of view comes back when gameplay resumes
+  - Smooth cutscenes (on by default): cutscenes and scripted scenes with a
+    soundtrack take their time from the soundtrack's play position, which
+    the game reads in whole milliseconds. Recorded at 120 FPS in the Oscorp
+    lab, the scene moved 0 to 14 ms in frames of 8.3 ms (about 4 frames in
+    100 stood still). The scene now moves by the frame time and is steered
+    gently toward the soundtrack: its steps vary by about 0.1 ms and it stays
+    on the soundtrack's own clock (on average within half a millisecond),
+    so lip sync is kept as the game intended
+
+The game's own Settings menu
+  - Settings has two new tabs below CONTROLS, in the game's own style:
+      VIDEO     resolution, display mode, VSync, frame rate, field of view,
+                cutscene FOV lock, anti-aliasing (off, FXAA, TAA), TAA
+                sharpness, TAA strength, image sharpening, motion blur,
+                depth of field, bloom, vignette, chromatic aberration
+      GRAPHICS  quality preset, texture filtering, shadow quality, shadow
+                resolution, character shadows, shadow smoothing, ambient
+                occlusion, light shafts, god rays, particles, level of
+                detail, city life density, heat haze, halo glow
+    Each tab shows six rows at a time and scrolls. They work like the game's
+    own tabs with a controller, the keyboard and the mouse, in the main menu
+    and the pause menu, in English, French, German, Italian, Spanish and
+    Russian:
+      keyboard    Up/Down move the highlight (the list scrolls when it
+                  reaches the top or bottom), Left/Right change the
+                  highlighted row. Enter does not change a value
+      mouse       pointing at a row highlights it, clicking its arrows
+                  changes it, the wheel scrolls the list
+      controller  as the game's own tabs
+    F (or the controller's Default button) puts a tab's settings back to
+    default.
+    Settings that need a restart say so at the bottom of the screen.
+  - FIELD OF VIEW and FRAME RATE moved from the GAME tab to VIDEO; GAME is
+    back to the game's own five rows.
+  - The Settings panel no longer runs into the button prompts at the bottom.
+
+Graphics
+  - Every launcher option that the game uses (shadows, SSAO, light shafts,
+    god rays, particles, city life, DOF, motion blur, bloom, heat haze,
+    halo, ...) plus the presets, now in the game. Every row reaches the
+    highest value the game has, and beyond it where the mod adds more
+    (shadow resolution, texture filtering, level of detail)
+  - Draw distance is no longer offered in the game's menu: the PC game
+    never reads the launcher's draw distance setting, so it changed
+    nothing (the mod's F1 menu still has it, for the launcher's sake)
+  - Bloom, depth of field and heat haze switch on and off instantly (the
+    game reads them every frame; before, they needed a restart)
+  - Depth of field off now really is off (PCGamingWiki: "the setting does
+    nothing"). The game has two depth of field effects: the launcher's
+    setting only switches the old one, which the game never uses, while the
+    bokeh blur it does use ran every frame regardless. With depth of field
+    off, the final picture is now put together without the bokeh blur (god
+    rays and everything else stay as they were)
+  - Shadow resolution up to 8192 x 8192. The game's own sizes are 1024
+    (low, medium), 2048 (high) and 4096 (very high). Above 2048 the shadow
+    bias grows with the map so faces and clothes don't shadow themselves
+  - Sharp character shadows: every shadowed light uses its whole quarter of
+    the shadow map (the game used a quarter or half of it for most lights),
+    and characters' shadow filter gets its four taps
+  - Shadow smoothing: anti-aliased shadow edges with TAA
+  - Level of detail: sharper textures in the distance (texture LOD bias,
+    Vulkan)
+  - Forced 16x texture filtering (Vulkan)
+
+Anti-aliasing
+  - TAA (temporal anti-aliasing): the camera is shifted by less than a pixel
+    each frame and the frames are combined, using the scene's depth and the
+    camera's motion to follow what moves, with a sharpness setting. Smooths
+    jagged and shimmering edges that FXAA leaves. Instant on and off.
+  - The game only tells the mod how the camera moves, not how characters
+    move. TAA now also keeps the depth of the frame before: where a surface
+    was not at that depth the frame before (a fist, a swinging leg), the
+    current frame counts for much more, so fast moves no longer smear. Still
+    surfaces are not affected (measured: no extra shimmer)
+  - TAA sharpness replaces the Sharpening setting while TAA is on. It blends
+    in a sharpened copy of the TAA picture (0% none, 100% all of it), as
+    full sharpening on top of TAA brought the shimmer back
+  - TAA strength: how much of the past frames is kept, still and on moving
+    characters. Normal is 1.06's; Strong (default) and Very strong calm the
+    grain of hair and fences at the cost of a little more smearing of fast
+    motion
+
+Post-processing (instant, with a before/after split view)
+  - Looks: Clean, Vivid, Cinematic, Comic Book, Noir, Golden Hour, Night City
+  - Contrast-adaptive sharpening, FXAA, soft bloom, exposure, brightness,
+    contrast, saturation, vibrance, gamma, temperature, tint, shadows,
+    midtones, highlights, filmic tone curves, vignette, chromatic
+    aberration, film grain, dithering
+  - Vignette and chromatic aberration each have an on/off switch
+
+Controller
+  - Xbox controllers as before, plus DualShock 4, DualSense, Switch Pro and
+    most other pads (button prompts stay in the Xbox style)
+  - Camera speed per axis, response curve, deadzones, invert X/Y,
+    vibration strength, Nintendo-style A/B swap
+  - Works without the old DirectX runtime's xinput1_3.dll
+  - The game's Settings menu, VIDEO and GRAPHICS tabs included, works with
+    a controller: D-pad or left stick up/down to move, left/right to change,
+    A to enter a tab, B to go back. Holding a direction repeats (the game
+    itself moved one step per press)
+  - Fixed: with a PlayStation, Switch or other pad that the mod presents to
+    the game as an Xbox pad, the game froze on a black screen at start. The
+    game also asks Windows for each pad's button presses as keystrokes
+    (XInputGetKeystroke), and for a pad that Windows does not know as an Xbox
+    pad that call never came back; the mod now answers it itself
+
+Fixes from PCGamingWiki and elsewhere
+  - Start-up movies skipped (option), as PCGamingWiki suggests: the five
+    movies in Video\LogosIntros (Activision, Beenox, Columbia, Marvel and
+    the Oscorp intro) get ".asmr-off" added to their names at start, so the
+    game finds none and goes straight to the menu (also no intro when the
+    menu sits idle). Turning the option off renames them back on the next
+    start
+  - Video memory reported below 2 GB: the engine overflows with modern cards
+  - Short, clean display mode list: fixes start-up crashes and the 800x600
+    fallback on monitors and laptops with many refresh rates
+  - Option to keep the game on the first 4 to 16 CPU threads, for PCs where
+    it crashes at random on a CPU with many threads (off by default)
+  - No "safe mode" fallback after an unclean exit
+  - Poor AMD performance: fixed by Vulkan
+  - The game is told it runs on a GeForce card (Vulkan, option, on by
+    default), as PCGamingWiki's community fix does: the game has its own
+    code for AMD cards (depth formats and shadow sampling) and was tuned on
+    GeForce cards. Your own GPU still does all the work
+  - Street-level audio cutting out: set City life density to Low if it
+    happens on your PC (Graphics tab)
+
+
+FILES
+-----
+d3d9.dll                     the mod
+ASMReborn\ASMReborn.ini      your settings (created on first start)
+ASMReborn\ASMReborn.log      log of the last start, useful for bug reports
+ASMReborn\dxvk\d3d9.dll      DXVK 3.2.1, built from source
+ASMReborn\dxvk.conf          written on every start from your settings
+ASMReborn\4GB-Patch.exe      large-address-aware patcher for Game.exe
+ASMReborn\data\Common.asmrpatch
+                             data for the Settings menu tabs
+ASMReborn\backup\Common.pkz.head
+                             the original bytes of Data\Common.pkz that the
+                             tabs replace (written on the first start)
+
+
+NOTES
+-----
+- Game.exe has Steam DRM that checks the program while it runs. The mod
+  therefore changes nothing in Game.exe's memory until the game has finished
+  starting, and then only what each feature needs:
+    frame rate   two values in the game's own settings object (no code)
+    controller,  hooks inside the XInput and DirectInput DLLs, not Game.exe
+    keyboard
+    start-up     nothing: the movie files are renamed on disk (a file hook
+    movies       is used only if renaming is not possible)
+    cutscene     the 4-byte targets of the two calls that read the
+    clock        soundtrack's step now point to the mod (which calls the
+                 game's own code and then smooths the step)
+    depth of     nothing in Game.exe: one shader switch is turned off for the
+    field        draw that puts the final picture together
+    field of     two 8-byte instructions, only while a custom FOV or TAA is
+    view, TAA    on, and for TAA 8 more bytes where the projection is
+                 built; with the default FOV and TAA off, Game.exe's code
+                 is never touched
+    shadow       three numbers in two places, only when a shadow resolution
+    resolution   is chosen, before the shadow map is made
+    bloom, DOF,  one value in the renderer's settings (no code)
+    heat haze
+    screen       three numbers: the screen shape in the renderer's settings
+    shape        and the cameras' shared aspect table (no code)
+    physics      the four 4-byte addresses in the physics step's
+                 instructions that read its 1/60 s step now read the mod's
+                 step (no code is added)
+  On disk, Game.exe only gets the 4GB flag (option, with a backup).
+- The Settings menu tabs: the game's Settings screen is hard-wired for three
+  tabs and its GAME tab for five rows, so it takes three parts. The new
+  titles are copies of the game's CONTROLS title; the extra row and options
+  are copies of its IN-WORLD MARKERS row; they and their words go into
+  Data\Common.pkz without moving any of the package's other data (the room
+  for the words comes from text only the console versions show, such as
+  PlayStation Eye calibration and Xbox 360 storage messages). In
+  GameLogic.dll, VIDEO and GRAPHICS are pages shown on the GAME tab's
+  panel: tab switching, the rows' text, selection, highlight, left/right,
+  mouse and scrolling are extended for them.
+- Memory: at 4K with every setting at its highest, TAA and 8192 shadows the
+  game uses about 2.4 GB of its address space in Oscorp (also at a render
+  scale of 150%, measured at 2.45 GB; about 80 FPS there on the test PC). Without the 4GB
+  patch the limit is 2 GB, so the patch is needed at 4K. 4 GB is the most a
+  32-bit program can ever have, so there is no "higher" patch; the log
+  (ASMReborn.log, "Memory:" lines) shows how much is in use.
+- Changing resolution, display mode, renderer or graphics quality needs a
+  restart. The mod's menu offers a "Restart now" button.
+
+NOT YET DONE
+- Ultrawide HUD: on 21:9 and 32:9 the HUD and menus are no longer stretched;
+  they stay 16:9 in the middle of the screen. Moving the HUD out to the
+  screen's edges needs the game's HUD system changed, which is not done yet.
+- Button prompts stay in the Xbox style with PlayStation and Nintendo pads.
+- Draw distance: checked again for 1.06. The renderer keeps the launcher's
+  draw distance setting but none of the twelve places that read the
+  renderer's quality settings looks at it. How far the city reaches is set
+  by the city streaming (detailed parts of Manhattan loaded around the
+  player, a low-detail Manhattan model beyond) and its distances come from
+  the level data, not from the engine; changing them means editing level
+  data, which is not done.
+- Dark marks around hair and ears: tested at 4K by switching each part of
+  the lighting off in turn (sun shadows, all shadows, ambient occlusion).
+  The dark edges along the hair come from the hair itself (hair cards with
+  dark, cut-out edges, and the scalp showing between strands), not from
+  shadows; a higher cut-out only made the hair thinner, so it was left as
+  the game draws it. The small hard-edged marks on faces and the streaks on
+  clothes were the sun's shadow map instead, not ambient occlusion, and are
+  fixed in 1.07 (see above).
+- Draw distance: the PC game has no working draw distance setting, and no
+  engine value for it was found.
+- Lip sync: cutscene animation follows the soundtrack's play position, as in
+  the original game, and Smooth cutscenes keeps to it (within half a
+  millisecond on average). What cannot be measured from inside the game is
+  the delay of your sound device and display; if voices seem to lag or lead
+  on your setup, that delay is where it comes from.
+- The FOV slider is matched to the game's standard camera (45 degrees
+  vertical, from the game's camera data). Web-swinging and zoomed shots
+  keep their own widening and zoom on top of your setting.
+- If the game ever closes by itself, ASMReborn\ASMReborn.log says what
+  happened. Please include it in a bug report.
+
+
+CREDITS
+-------
+DXVK (zlib license)          https://github.com/doitsujin/dxvk
+SDL2 (zlib license)          https://github.com/libsdl-org/SDL
+Dear ImGui (MIT license)     https://github.com/ocornut/imgui
+MinHook (BSD 2-clause)       https://github.com/TsudaKageyu/minhook
+License texts are in the licenses folder.
