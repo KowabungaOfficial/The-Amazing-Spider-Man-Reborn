@@ -481,8 +481,35 @@ static void CaptureSurface(IDirect3DDevice9* dev, IDirect3DSurface9* from, int k
     }
     s_capSys->UnlockRect();
 }
+// Debug: the whole frame before TAA (else what is shown), at 960x540, to ASMReborn\<name> (header: width, height, 0).
+static IDirect3DSurface9 *s_smRt = nullptr, *s_smSys = nullptr;
+void PostFxCaptureSmall(IDirect3DDevice9* dev, const wchar_t* name) {
+    const UINT cw = 960, ch = 540;
+    if (!s_smRt) dev->CreateRenderTarget(cw, ch, D3DFMT_X8R8G8B8, D3DMULTISAMPLE_NONE, 0, FALSE, &s_smRt, nullptr);
+    if (!s_smSys) dev->CreateOffscreenPlainSurface(cw, ch, D3DFMT_X8R8G8B8, D3DPOOL_SYSTEMMEM, &s_smSys, nullptr);
+    if (!s_smRt || !s_smSys) return;
+    IDirect3DSurface9* from = nullptr;
+    if (s_taaRan && s_scene) s_scene->GetSurfaceLevel(0, &from);
+    else dev->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &from);
+    if (!from) return;
+    HRESULT hr = dev->StretchRect(from, nullptr, s_smRt, nullptr, D3DTEXF_LINEAR);
+    from->Release();
+    if (FAILED(hr) || FAILED(dev->GetRenderTargetData(s_smRt, s_smSys))) return;
+    D3DLOCKED_RECT lr;
+    if (FAILED(s_smSys->LockRect(&lr, nullptr, D3DLOCK_READONLY))) return;
+    FILE* f = _wfopen((g_modDir + name).c_str(), L"wb");
+    if (f) {
+        uint32_t h[3] = {cw, ch, 0};
+        fwrite(h, 4, 3, f);
+        for (UINT y = 0; y < ch; ++y) fwrite((uint8_t*)lr.pBits + y * lr.Pitch, 4, cw, f);
+        fclose(f);
+    }
+    s_smSys->UnlockRect();
+}
 // k: 0 what is shown (after sharpening), 1 the frame before TAA, 2 the TAA result
+void FlareSweepCapture(IDirect3DDevice9* dev);
 void PostFxCapture(IDirect3DDevice9* dev) {
+    FlareSweepCapture(dev);
     if (!s_capLeft) return;
     if (s_sweep && s_capN == 0 && s_capLeft == FxSweepCount() + 1) {
         // the variant chosen at F8 applies from the next frame drawn: skip this one
@@ -507,6 +534,8 @@ void PostFxLost() {
     ReleaseTargets();
     if (s_capRt) { s_capRt->Release(); s_capRt = nullptr; }
     if (s_capSys) { s_capSys->Release(); s_capSys = nullptr; }
+    if (s_smRt) { s_smRt->Release(); s_smRt = nullptr; }
+    if (s_smSys) { s_smSys->Release(); s_smSys = nullptr; }
 }
 
 static bool EnsureTargets(IDirect3DDevice9* dev, UINT w, UINT h, D3DFORMAT fmt) {
@@ -762,12 +791,13 @@ bool PostFxRender(IDirect3DDevice9* dev) {
         Pass(dev, s_psBlur, sQ2, s_q1, nullptr, qw, qh);
     }
 
-    // Sharpening. Without TAA: contrast-adaptive sharpening at the Sharpening setting. With TAA: only the TAA
-    // sharpness setting counts, as a blend between the TAA picture and its sharpened copy (at the mildest
-    // strength). Measured on captured frames, full sharpening on top of TAA brought the shimmer on walls back
-    // up to the level of no anti-aliasing at all; the blend restores detail with far less of it.
-    float sharpAmt = taa ? 0.f : std::min(1.f, c.sharpen);
-    float sharpMix = taa ? std::min(1.f, std::max(0.f, c.taaSharp)) : (c.sharpen > 0.f ? 1.f : 0.f);
+    // Sharpening: only with TAA, at the TAA sharpness setting, as a blend between the TAA picture and its
+    // sharpened copy (contrast-adaptive, at the mildest strength). Measured on captured frames, full sharpening on
+    // top of TAA brought the shimmer on walls back up to the level of no anti-aliasing at all; the blend restores
+    // detail with far less of it. (1.09: the separate image sharpening setting is gone; without TAA nothing is
+    // sharpened, as in the game.)
+    float sharpAmt = 0.f;
+    float sharpMix = taa ? std::min(1.f, std::max(0.f, c.taaSharp)) : 0.f;
     float k[7][4] = {
         {sharpAmt, c.chromaOn ? c.chroma : 0.f, c.bloomAmount, c.exposure},
         {c.brightness, c.contrast, c.saturation, c.vibrance},

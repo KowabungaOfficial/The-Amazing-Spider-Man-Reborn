@@ -835,9 +835,14 @@ void PatchesUpdate() {
 // The shadow map size the renderer uses now (Game.exe 0xa014cc), 0 before the game is known.
 int GameShadowSize() { return s_app ? *(volatile int*)0xa014cc : 0; }
 
+// Each shadowed light (and each sun cascade) has a quarter of the shadow map. With "Sharp" shadow detail (the
+// light boxes widened to their whole quarter) and shadowPerLight on, the shadow map is made twice the chosen
+// size each way, so that every light's shadow is the chosen size itself (8192: a 16384 map, 1 GB of video memory).
 static void InstallShadowSize() {
     int sz = g_cfg.shadowRes;
     if (sz != 1024 && sz != 2048 && sz != 4096 && sz != 8192) return;
+    int chosen = sz;
+    if (g_cfg.shadowFullBoxes && g_cfg.shadowPerLight) sz = std::min(sz * 2, 16384);
     struct Site { uint32_t at; uint8_t op; uint32_t was; };
     static const Site sites[6] = {{0x412806, 0xB8, 0x800}, {0x412817, 0xB8, 0x400}, {0x41281e, 0xB8, 0x1000},
                                   {0x5b3ff6, 0xB9, 0x800}, {0x5b4007, 0xB9, 0x400}, {0x5b400e, 0xB9, 0x1000}};
@@ -847,7 +852,7 @@ static void InstallShadowSize() {
     }
     int n = 0;
     for (auto& st : sites) { uint32_t v = (uint32_t)sz; if (WriteMem((uint8_t*)st.at + 1, &v, 4)) ++n; }
-    Log("Shadow map size: %d x %d (%d of 6 places)", sz, sz, n);
+    Log("Shadow map size: %d x %d (%d of 6 places), each light's shadow %d x %d", sz, sz, n, sz == chosen ? sz / 2 : chosen, sz == chosen ? sz / 2 : chosen);
 }
 
 
@@ -873,6 +878,11 @@ static float __fastcall Hk_TrackDelta(uint8_t* trk, void* edx, float t, int mode
     if (g_dbgFreeze && raw >= 0.f) return 0.f;
     if (!g_cfg.smoothCutscenes || !s_app || !(raw >= 0.f) || trk[0x94]) return raw;   // -1: no soundtrack; paused
     float A = *(volatile float*)(trk + 0x78);                // the soundtrack's position after this call
+    // Lip sync: the position Wwise reports is that of the sound it has mixed, which reaches the speakers later (its
+    // DirectSound buffer of about four 21 ms audio frames, plus Windows' own mixing), so faces moved ahead of their
+    // voices. The scene follows the soundtrack's position less lipSyncMs (100 ms by default).
+    double L = std::min(std::max(g_cfg.lipSyncMs, -300), 500) / 1000.0;
+    double At = A - L;
     uint32_t frame = *(volatile uint32_t*)(s_app + 0x3f4);
     DWORD now = GetTickCount();
     TrackClock* c = nullptr;
@@ -887,16 +897,19 @@ static float __fastcall Hk_TrackDelta(uint8_t* trk, void* edx, float t, int mode
     if (!(dt > 0.0005f && dt < 0.1f)) dt = 1.f / 60.f;
     double e = 0.0;
     if (fresh) {
-        c->trk = trk; c->S = A; c->quiet = 0.f; c->frame = frame;
+        // the game's own step would put the scene at A; one L shorter (not below 0) puts it at A - L, or holds it
+        step = (float)std::max(0.0, raw - L);
+        c->trk = trk; c->S = (double)A - raw + step; c->quiet = 0.f; c->frame = frame;
     } else if (c->frame == frame) {
         // a second call in the same game frame (the scene was restarted or moved): as the game would
     } else {
         c->frame = frame;
         if (raw > 0.f) c->quiet = 0.f; else c->quiet += dt;
-        e = (double)A - (c->S + dt);                         // where the soundtrack is against where we would be
+        e = At - (c->S + dt);                                // where the soundtrack is against where we would be
         double s;
-        if (e > 0.15) s = A - c->S;                          // far behind (a jump or a long hitch): catch up at once
-        else if (e < -0.15 || c->quiet > 0.05f) s = 0.0;     // ahead, or the soundtrack is not moving: wait for it
+        if (e > 0.15) s = At - c->S;                         // far behind (a jump or a long hitch): catch up at once
+        else if (c->quiet > 0.05f) s = std::max(0.0, std::min((double)dt, (double)A - c->S));   // the soundtrack stopped: play up to its end, then wait
+        else if (e < -0.15) s = 0.0;                         // ahead: wait for it
         else {
             // The soundtrack's position itself wobbles by up to about 15 ms (recorded at 120 FPS in the Oscorp lab:
             // its steps were 0 to 14 ms against 8.3 ms frames), so small differences are paid back over many

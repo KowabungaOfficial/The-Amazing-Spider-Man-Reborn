@@ -44,6 +44,13 @@ static void  PlayAnim(int e, int c, int a) { if (e != -1 && c != -1 && a != -1) 
 static void  SetVis(int e, int c, bool v) { if (e != -1 && c != -1) ((SetVis_t)*(void**)(Table(kGfx) + 0x128))(e, 0, c, v ? 1 : 0); }
 static float Axis(int action) { return ((Axis_t)*(void**)(Table(kInput) + 0x0))(action, 4); }
 static bool  Pressed(int action, int dev) { return ((Pressed_t)*(void**)(Table(kInput) + 0x4))(action, dev); }
+// Posts a menu input the way the Settings screen does for a click on its current tab (GameLogic 0x1015532e:
+// a 0x20-byte message, 0x1007d090 fills it, 0x101a55f0 posts it): 0x3b accept (enter the tab), 0x3c back.
+typedef void (__cdecl* Post_t)(void* dest, int, uint32_t kind, void* msg, int size, int);
+static void PostMenuInput(int id) {
+    struct { int id, a, b, c; float f1, f2; uint8_t x, y, pad[6]; } m = {id, 0, 0, 2, 1.f, 0.f, 1, 1, {}};
+    ((Post_t)*(void**)(Table(0x104e2434) + 0x24))(*(void**)GL(0x10490964), 0, 0xa52ed4bd, &m, 0x20, -1);
+}
 static void  Register(int e) { if (e != -1) ((Reset_t)*(void**)(Table(kUi) + 0xfc))(e, 0, 0); }
 static float Dt() { return ((Dt_t)*(void**)(Table(kTime) + 0x1c))(2); }
 static float Threshold() { return *(float*)GL(0x10475d80); }      // stick threshold the menus use (0.3)
@@ -130,13 +137,15 @@ static const Item kVideo[] = {
     {"ASMR_FIELD_OF_VIEW", [](Choice* c) { return NumberChoices(false, c); }, [] { return g_cfg.fov > 1.f ? (int)lroundf(g_cfg.fov) : 0; },
         [](int v) { g_cfg.fov = (float)v; PatchesUpdate(); return false; }},
     {"ASMR_CUTSCENE_FOV", OnOff, [] { return g_cfg.fovLockCutscenes; }, [](int v) { g_cfg.fovLockCutscenes = v; return false; }},
+    {"ASMR_LIP_SYNC", [](Choice* c) { int m = 0; for (int v = -60; v <= 200; v += 20) { char k[24];
+                                       if (v < 0) snprintf(k, 24, "ASMR_MS_M%d", -v); else snprintf(k, 24, "ASMR_MS_%d", v); C(c[m++], v, k); } return m; },
+        [] { return (int)lroundf(g_cfg.lipSyncMs / 20.f) * 20; }, [](int v) { g_cfg.lipSyncMs = v; return false; }},
     {"ASMR_ANTI_ALIASING", [](Choice* c) { C(c[0], 0, "ASMR_OFF"); C(c[1], 1, "ASMR_FXAA"); C(c[2], 2, "ASMR_TAA"); return 3; },
         [] { return g_cfg.taa ? 2 : g_cfg.aa ? 1 : 0; },
         [](int v) { int aa = v == 1 ? 3 : 0; bool r = aa != g_cfg.aa; g_cfg.aa = aa; g_cfg.taa = v == 2; return r; }},
     {"ASMR_TAA_SHARPNESS", Percent, [] { return (int)lroundf(g_cfg.taaSharp * 10.f) * 10; }, [](int v) { g_cfg.taaSharp = v / 100.f; return false; }},
     {"ASMR_TAA_STRENGTH", [](Choice* c) { C(c[0], 0, "ASMR_NORMAL"); C(c[1], 1, "ASMR_STRONG"); C(c[2], 2, "ASMR_VERY_STRONG"); return 3; },
         [] { return g_cfg.taaStrength; }, [](int v) { g_cfg.taaStrength = v; return false; }},
-    {"ASMR_SHARPENING", Percent, [] { return (int)lroundf(g_cfg.sharpen * 10.f) * 10; }, [](int v) { g_cfg.sharpen = v / 100.f; return false; }},
     {"ASMR_MOTION_BLUR", OnOff, [] { return g_cfg.motionBlur; }, [](int v) { g_cfg.motionBlur = v; return true; }},
     {"ASMR_DOF", OnOff, [] { return g_cfg.dof; }, [](int v) { g_cfg.dof = v; return false; }},
     {"ASMR_BLOOM", OnOff, [] { return g_cfg.bloom; }, [](int v) { g_cfg.bloom = v; return false; }},
@@ -175,6 +184,7 @@ static const Item kGraphics[] = {
     {"ASMR_CITY_LIFE", LowMedHigh, [] { return g_cfg.cityLife; }, [](int v) { g_cfg.cityLife = v; return Custom(); }},
     {"ASMR_HEAT", OnOff, [] { return g_cfg.heat; }, [](int v) { g_cfg.heat = v; return false; }},
     {"ASMR_HALO", OnOff, [] { return g_cfg.halo; }, [](int v) { g_cfg.halo = v; return Custom(); }},
+    {"ASMR_LENS_FLARE", OnOff, [] { return g_cfg.lensFlare; }, [](int v) { g_cfg.lensFlare = v; return false; }},
 };
 static const Item* PageItems(int pg, int* n) {
     if (pg == 0) { *n = (int)(sizeof(kVideo) / sizeof(kVideo[0])); return kVideo; }
@@ -194,7 +204,7 @@ static int ValueString(const Item& it) {
 }
 static void Defaults(int pg) {
     if (pg == 0) {
-        g_cfg.vsync = 1; g_cfg.fpsCap = 0; g_cfg.fov = 0.f; g_cfg.aa = 3; g_cfg.taa = 0; g_cfg.taaSharp = 0.5f; g_cfg.sharpen = 0.35f;
+        g_cfg.vsync = 1; g_cfg.fpsCap = 0; g_cfg.fov = 0.f; g_cfg.aa = 3; g_cfg.taa = 0; g_cfg.taaSharp = 0.5f;
         g_cfg.taaStrength = 1; g_cfg.fovLockCutscenes = 1;
         g_cfg.motionBlur = 1; g_cfg.dof = 1; g_cfg.bloom = 1; g_cfg.vignetteOn = 0; g_cfg.chromaOn = 0;
     } else {
@@ -597,6 +607,67 @@ static int __fastcall Hk_CEvent(uint8_t* c, void* edx, uint32_t ev, void* data) 
         SetupTitles(c);                         // every time: the titles' words are lost when a level loads
         ApplyContent();
         return r;
+    }
+    // Hovering, without clicks: moving onto a row of the tab being shown enters that tab (the game's own accept,
+    // as for a click on the tab), and moving onto a tab's title from inside a tab goes back to the tab list (the
+    // game's own back), where hovering a title shows that tab. GAME, VIDEO and GRAPHICS know their rows; on AUDIO
+    // and CONTROLS anything under the cursor that is not a tab title counts as a row.
+    if (ev == 0xa8 && data && c == s_cont && c == s_titlesFor && s_gameTitle != -1 && g_cfg.menuHoverTabs) {
+        int hit = ((int*)data)[1];
+        bool title = hit != -1 && (hit == s_title[0] || hit == s_title[1] || hit == s_gameTitle ||
+                                   hit == CF<int>(c, 0x44) || hit == CF<int>(c, 0x58) || hit == CF<int>(c, 0x6c));
+        static DWORD s_lastPost = 0;
+        bool calm = GetTickCount() - s_lastPost > 350 && CF<float>(c, 0x70) <= 0.f;
+        // A title only counts once the cursor has stayed on it for a moment (the game sends this event every
+        // frame while the cursor is over something): moving across the other titles on the way to a row (say
+        // from GRAPHICS up to its first row) leaves the tab that was chosen.
+        static int s_pendHit = -2; static DWORD s_pendT = 0;
+        // Mouse only: the hover behaviour acts while the mouse is the device used last and is moving (it moved in the
+        // last 250 ms). A controller or the keyboard still has to choose a tab (A / Enter), even with the pointer
+        // resting on the rows, and after Esc or B a resting pointer does not enter the tab again. The mouse's
+        // movement comes from the game's own DirectInput reads (real movement only, not the pointer being placed);
+        // the pointer's position is used only if the game never reads the mouse that way.
+        static POINT s_cur = {-1, -1}; static DWORD s_curMoved = 0;
+        POINT cp;
+        DWORD nowT = GetTickCount();
+        if (GetCursorPos(&cp) && (cp.x != s_cur.x || cp.y != s_cur.y)) { s_cur = cp; s_curMoved = nowT; }
+        DWORD mouseT = g_lastMouseMove ? g_lastMouseMove : ((int)(s_curMoved - g_lastPadKey) > 400 ? s_curMoved : 0);
+        bool mouseLast = mouseT && (int)(mouseT - g_lastPadKey) > 0;
+        bool moving = mouseLast && nowT - mouseT < 250;
+        if (!mouseLast) s_pendHit = -2;
+        if (g_cfg.dbgTaaKeys) {
+            static bool was = false; static DWORD logged = 0;
+            if (moving != was && nowT - logged > 300) {
+                logged = nowT; was = moving;
+                Log("Settings hover %s (mouse moved %lu ms ago%s, pad/keys %lu ms ago)", moving ? "active" : "idle",
+                    mouseT ? nowT - mouseT : 0, g_lastMouseMove ? "" : ", from the pointer", g_lastPadKey ? nowT - g_lastPadKey : 0);
+            }
+        }
+        if (title && mouseLast) {
+            SyncVtab(c);
+            int shown = s_vtab == 3 ? s_title[0] : s_vtab == 4 ? s_title[1] : CF<int>(c, 0x44 + CF<int>(c, 0xa0) * 0x14);
+            if (hit != shown) {
+                if (hit != s_pendHit) { s_pendHit = hit; s_pendT = GetTickCount(); return 1; }
+                if (GetTickCount() - s_pendT < 120) return 1;
+            } else s_pendHit = -2;
+        } else s_pendHit = -2;
+        if (CF<uint8_t>(c, 0xa5) && hit != -1 && !title && calm && moving) {
+            SyncVtab(c);
+            bool row = false;
+            if (s_vtab == 0 || s_vtab == 3 || s_vtab == 4) {
+                int pg = s_vtab - 3, n = 5;
+                if (pg >= 0) PageItems(pg, &n);
+                for (int sl = 0; sl < kSlots && !row; ++sl)
+                    if ((pg < 0 ? sl < 5 : (pg >= 0 && s_off[pg] + sl < n)) && (hit == s_slot[sl].ent || hit == s_slot[sl].opt)) row = true;
+            } else row = true;
+            if (g_cfg.dbgTaaKeys) Log("Settings hover: tab %d entity %08x -> %s", s_vtab, hit, row ? "enter the tab" : "not a row");
+            if (row) { PostMenuInput(0x3b); s_lastPost = GetTickCount(); return 1; }
+        }
+        if (!CF<uint8_t>(c, 0xa5) && title && calm && moving) {
+            SyncVtab(c);
+            int now = s_vtab == 3 ? s_title[0] : s_vtab == 4 ? s_title[1] : CF<int>(c, 0x44 + CF<int>(c, 0xa0) * 0x14);
+            if (hit != now) { PostMenuInput(0x3c); s_lastPost = GetTickCount(); return 1; }
+        }
     }
     if (ev == 0xa8 && data && c == s_cont && c == s_titlesFor && CF<uint8_t>(c, 0xa5) && s_gameTitle != -1) {
         int hit = ((int*)data)[1];

@@ -1,4 +1,4 @@
-Amazing Spider-Man Reborn 1.08
+Amazing Spider-Man Reborn 1.09
 ==============================
 
 Modern PC fixes and options for The Amazing Spider-Man (2012, Beenox).
@@ -9,6 +9,64 @@ keyboard or mouse. The video and graphics settings are also in the game's
 own Settings menu, in two new tabs (VIDEO and GRAPHICS), in all six of the
 game's languages.
 
+
+NEW IN 1.09
+-----------
+- Settings menu with the mouse: point at a tab's title (GRAPHICS, say), then
+  move onto its rows and change them, with no click on the tab. Pointing at
+  another tab's title from inside a tab goes back to the tab list. A title
+  has to be pointed at for a moment (0.12 s) to count, so passing over other
+  titles on the way to a row keeps the tab you chose, and after Esc or B
+  with the pointer resting on a row the tab is not entered again until the
+  mouse moves. This is for the mouse only and only in the Settings screen:
+  with a controller or the keyboard you still choose a tab with A or Enter,
+  wherever the pointer is (the mod checks which was used last, from the
+  game's own controller, keyboard and mouse reads). When you switch from a
+  controller back to the mouse, the game hides its pointer until you click
+  once. menuHoverTabs=0 in ASMReborn.ini turns this off.
+- Lens flare switch (GRAPHICS tab: LENS FLARE, and the F1 menu): turns off
+  the blue streak lines and star flares on lights indoors and the lens
+  flares in the city. They are particles with their own textures (found in
+  the game's packages: VFXFlareBlue_DA, VFXGlowFlare_DA, VFXLensFlareHalo_D,
+  VFXGlowFlare2_D), recognised by those textures when the game loads them.
+  The soft glow around lamps stays.
+- Every shadow at the shadow resolution you choose: each shadowed light (and
+  each part of the sun's shadow) has a quarter of the shadow map, so with an
+  8192 map each light had 4096. With CHARACTER SHADOWS on Sharp the map is
+  now twice the chosen size each way, so every light's shadow is the size
+  you chose (8192: a 16384 x 16384 map, 1 GB of video memory; 4096: an 8192
+  map, as 1.08's 8192). This costs frame rate at 8192: in Oscorp at 4K the
+  test PC (120 FPS cap) showed about 100 to 120 FPS. If you would rather have the
+  frame rate, choose 4096, or set shadowPerLight=0 in ASMReborn.ini for
+  1.08's behaviour.
+- Flickering shadow under a chin (the man in the suit after the Rhino is led
+  past): 1.08's shadow smoothing moved the shadow lookups through 64
+  positions in a slowly drifting order, and on moving characters, where TAA
+  keeps less of the past, that drift could show as flicker. The positions
+  now come in mirrored pairs (8 in all), so every two frames cancel out, and
+  with every light's shadow at twice the detail (above) the steps it smooths
+  are half the size. That shot was not compared frame by frame before and
+  after; if it still flickers, SHADOW SMOOTHING Off shows the game's own
+  edges without it.
+- Image sharpening is gone; TAA sharpness (VIDEO tab) is the one sharpening
+  setting. Measured on captured frames: at 0% the picture is TAA's own, at
+  50% (default) it has 1.6 times the fine detail, at 100% 2.2 times. Without
+  TAA nothing is sharpened.
+- Lip sync (VIDEO tab: LIP SYNC, and the F1 menu): cutscenes follow the play
+  position Wwise (the game's sound engine) reports, but that is the sound it
+  has mixed, which reaches the speakers later: it goes through a DirectSound
+  buffer of about four 21 ms audio frames and then Windows' own mixing, so
+  faces ran ahead of their voices by roughly 0.1 s (worked out from the
+  sound engine's buffer, not measured at the speakers). Cutscene pictures
+  are now held 100 ms behind the soundtrack; the row goes from -60 to 200 ms (F1
+  menu: -100 to 300 ms) in case your sound device adds more or less. Needs
+  Smooth cutscenes (on by default).
+- Controllers: the mod now ships the community list of controller layouts
+  (SDL_GameControllerDB, 874 Windows entries), so most DirectInput pads,
+  8BitDo pads and adapters work with the right buttons. A pad that is in no
+  list gets the usual DirectInput layout instead of being ignored, pads
+  plugged in while the game runs are picked up, and an Xbox-style pad that
+  XInput does not see (some third-party pads) works through SDL.
 
 NEW IN 1.08
 -----------
@@ -156,13 +214,13 @@ Frame rate and camera
 The game's own Settings menu
   - Settings has two new tabs below CONTROLS, in the game's own style:
       VIDEO     resolution, display mode, VSync, frame rate, field of view,
-                cutscene FOV lock, anti-aliasing (off, FXAA, TAA), TAA
-                sharpness, TAA strength, image sharpening, motion blur,
-                depth of field, bloom, vignette, chromatic aberration
+                cutscene FOV lock, lip sync, anti-aliasing (off, FXAA,
+                TAA), TAA sharpness, TAA strength, motion blur, depth of
+                field, bloom, vignette, chromatic aberration
       GRAPHICS  quality preset, texture filtering, shadow quality, shadow
                 resolution, character shadows, shadow smoothing, ambient
                 occlusion, light shafts, god rays, particles, level of
-                detail, city life density, heat haze, halo glow
+                detail, city life density, heat haze, halo glow, lens flare
     Each tab shows six rows at a time and scrolls. They work like the game's
     own tabs with a controller, the keyboard and the mouse, in the main menu
     and the pause menu, in English, French, German, Italian, Spanish and
@@ -170,8 +228,10 @@ The game's own Settings menu
       keyboard    Up/Down move the highlight (the list scrolls when it
                   reaches the top or bottom), Left/Right change the
                   highlighted row. Enter does not change a value
-      mouse       pointing at a row highlights it, clicking its arrows
-                  changes it, the wheel scrolls the list
+      mouse       pointing at a tab's title shows the tab, pointing at
+                  its rows then highlights them (no click needed),
+                  clicking a row's arrows changes it, the wheel scrolls
+                  the list
       controller  as the game's own tabs
     F (or the controller's Default button) puts a tab's settings back to
     default.
@@ -197,13 +257,16 @@ Graphics
     bokeh blur it does use ran every frame regardless. With depth of field
     off, the final picture is now put together without the bokeh blur (god
     rays and everything else stay as they were)
-  - Shadow resolution up to 8192 x 8192. The game's own sizes are 1024
-    (low, medium), 2048 (high) and 4096 (very high). Above 2048 the shadow
-    bias grows with the map so faces and clothes don't shadow themselves
+  - Shadow resolution up to 8192 per light (with Sharp character shadows
+    the map is twice that each way, see 1.09). The game's own sizes are
+    1024 (low, medium), 2048 (high) and 4096 (very high) for the whole map.
+    Above 2048 the shadow bias grows with the map so faces and clothes
+    don't shadow themselves
   - Sharp character shadows: every shadowed light uses its whole quarter of
     the shadow map (the game used a quarter or half of it for most lights),
     and characters' shadow filter gets its four taps
   - Shadow smoothing: anti-aliased shadow edges with TAA
+  - Lens flare on/off
   - Level of detail: sharper textures in the distance (texture LOD bias,
     Vulkan)
   - Forced 16x texture filtering (Vulkan)
@@ -218,9 +281,10 @@ Anti-aliasing
     was not at that depth the frame before (a fist, a swinging leg), the
     current frame counts for much more, so fast moves no longer smear. Still
     surfaces are not affected (measured: no extra shimmer)
-  - TAA sharpness replaces the Sharpening setting while TAA is on. It blends
-    in a sharpened copy of the TAA picture (0% none, 100% all of it), as
-    full sharpening on top of TAA brought the shimmer back
+  - TAA sharpness is the one sharpening setting (1.09 removed image
+    sharpening). It blends in a sharpened copy of the TAA picture (0% none,
+    100% all of it), as full sharpening on top of TAA brought the shimmer
+    back
   - TAA strength: how much of the past frames is kept, still and on moving
     characters. Normal is 1.06's; Strong (default) and Very strong calm the
     grain of hair and fences at the cost of a little more smearing of fast
@@ -228,7 +292,7 @@ Anti-aliasing
 
 Post-processing (instant, with a before/after split view)
   - Looks: Clean, Vivid, Cinematic, Comic Book, Noir, Golden Hour, Night City
-  - Contrast-adaptive sharpening, FXAA, soft bloom, exposure, brightness,
+  - FXAA, soft bloom, exposure, brightness,
     contrast, saturation, vibrance, gamma, temperature, tint, shadows,
     midtones, highlights, filmic tone curves, vignette, chromatic
     aberration, film grain, dithering
@@ -236,7 +300,9 @@ Post-processing (instant, with a before/after split view)
 
 Controller
   - Xbox controllers as before, plus DualShock 4, DualSense, Switch Pro and
-    most other pads (button prompts stay in the Xbox style)
+    most other pads (button prompts stay in the Xbox style). Layouts for
+    other pads come from ASMReborn\gamecontrollerdb.txt (SDL_GameControllerDB);
+    a pad in no list gets the usual DirectInput layout
   - Camera speed per axis, response curve, deadzones, invert X/Y,
     vibration strength, Nintendo-style A/B swap
   - Works without the old DirectX runtime's xinput1_3.dll
@@ -327,7 +393,8 @@ NOTES
   panel: tab switching, the rows' text, selection, highlight, left/right,
   mouse and scrolling are extended for them.
 - Memory: at 4K with every setting at its highest, TAA and 8192 shadows the
-  game uses about 2.4 GB of its address space in Oscorp (also at a render
+  game uses about 2.4 GB (2.5 GB with 1.09's 16384 shadow map, which lives
+  in video memory) of its address space in Oscorp (also at a render
   scale of 150%, measured at 2.45 GB; about 80 FPS there on the test PC). Without the 4GB
   patch the limit is 2 GB, so the patch is needed at 4K. 4 GB is the most a
   32-bit program can ever have, so there is no "higher" patch; the log
@@ -357,11 +424,12 @@ NOT YET DONE
   fixed in 1.07 (see above).
 - Draw distance: the PC game has no working draw distance setting, and no
   engine value for it was found.
-- Lip sync: cutscene animation follows the soundtrack's play position, as in
-  the original game, and Smooth cutscenes keeps to it (within half a
-  millisecond on average). What cannot be measured from inside the game is
-  the delay of your sound device and display; if voices seem to lag or lead
-  on your setup, that delay is where it comes from.
+- Lip sync: cutscene pictures are held 100 ms behind the soundtrack's
+  reported position (1.09), which is the sound engine's own buffering. Your
+  sound device and display add their own delay, which cannot be measured
+  from inside the game: if mouths still move before the words, raise LIP
+  SYNC; if after, lower it. Only cutscenes and scripted scenes that run on
+  a soundtrack are moved by it.
 - The FOV slider is matched to the game's standard camera (45 degrees
   vertical, from the game's camera data). Web-swinging and zoomed shots
   keep their own widening and zoom on top of your setting.
@@ -373,6 +441,7 @@ CREDITS
 -------
 DXVK (zlib license)          https://github.com/doitsujin/dxvk
 SDL2 (zlib license)          https://github.com/libsdl-org/SDL
+SDL_GameControllerDB (zlib)  https://github.com/mdqinc/SDL_GameControllerDB
 Dear ImGui (MIT license)     https://github.com/ocornut/imgui
 MinHook (BSD 2-clause)       https://github.com/TsudaKageyu/minhook
 License texts are in the licenses folder.

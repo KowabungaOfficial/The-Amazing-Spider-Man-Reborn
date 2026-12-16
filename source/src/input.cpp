@@ -13,6 +13,7 @@
 volatile bool g_menuOpen = false;
 static DWORD s_menuClosedAt = 0;   // keys used to close the menu must not reach the game
 int g_mouseDX = 0, g_mouseDY = 0, g_mouseButtons = 0;
+volatile DWORD g_lastMouseMove = 0, g_lastPadKey = 0;
 volatile LONG g_gameWheel = 0;
 
 typedef DWORD (WINAPI* XInputGetState_t)(DWORD, XINPUT_STATE*);
@@ -57,8 +58,35 @@ static SDL_GameController* s_pad = nullptr;
 static std::string s_padName;
 static DWORD s_lastSdlUpdate = 0;
 
+// A joystick SDL has no layout for (not in its own list nor in ASMReborn\gamecontrollerdb.txt) gets the usual
+// DirectInput pad layout, so it still works: 4 face buttons (button 2 bottom, 3 right, 1 left, 4 top), shoulders 5
+// and 6, triggers 7 and 8 (or axes), Back 9, Start 10, stick clicks 11 and 12, the hat as the d-pad.
+// Wheels, flight sticks and other devices with too few buttons or axes are left alone.
+static void SdlGenericMapping(int i) {
+    if (SDL_IsGameController(i)) return;
+    SDL_JoystickType t = SDL_JoystickGetDeviceType(i);
+    if (t != SDL_JOYSTICK_TYPE_GAMECONTROLLER && t != SDL_JOYSTICK_TYPE_UNKNOWN) return;
+    SDL_Joystick* j = SDL_JoystickOpen(i);
+    if (!j) return;
+    int nb = SDL_JoystickNumButtons(j), na = SDL_JoystickNumAxes(j), nh = SDL_JoystickNumHats(j);
+    char guid[64]; SDL_JoystickGetGUIDString(SDL_JoystickGetGUID(j), guid, sizeof(guid));
+    std::string name = SDL_JoystickName(j) ? SDL_JoystickName(j) : "Controller";
+    SDL_JoystickClose(j);
+    for (auto& c : name) if (c == ',') c = ' ';
+    if (nb < 8 || na < 2) { Log("Joystick without a layout left alone: %s (%d buttons, %d axes)", name.c_str(), nb, na); return; }
+    std::string m = std::string(guid) + "," + name + ",a:b1,b:b2,x:b0,y:b3,leftshoulder:b4,rightshoulder:b5,back:b8,start:b9,";
+    m += nb >= 12 ? "leftstick:b10,rightstick:b11," : "";
+    m += "leftx:a0,lefty:a1,";
+    if (na >= 4) m += "rightx:a2,righty:a3,";
+    if (na >= 6) m += "lefttrigger:a4,righttrigger:a5,"; else m += "lefttrigger:b6,righttrigger:b7,";
+    if (nh >= 1) m += "dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8,";
+    m += "platform:Windows,";
+    int r = SDL_GameControllerAddMapping(m.c_str());
+    Log("Joystick without a layout given the usual pad layout: %s (%d buttons, %d axes, %d hats)%s", name.c_str(), nb, na, nh, r < 0 ? " - failed" : "");
+}
 static void SdlOpenFirst() {
     if (s_pad) return;
+    for (int i = 0; i < SDL_NumJoysticks(); ++i) SdlGenericMapping(i);
     for (int i = 0; i < SDL_NumJoysticks(); ++i) {
         if (!SDL_IsGameController(i)) continue;
         SDL_GameControllerType t = SDL_GameControllerTypeForIndex(i);
@@ -68,6 +96,20 @@ static void SdlOpenFirst() {
             const char* n = SDL_GameControllerName(s_pad);
             s_padName = n ? n : "Controller";
             Log("Controller connected through SDL: %s", s_padName.c_str());
+            return;
+        }
+    }
+    // an Xbox-style pad that XInput does not see (some third-party pads and adapters): through SDL as well
+    LoadOwnXInput();
+    XINPUT_STATE xs;
+    for (DWORD u = 0; u < 4 && r_GetState; ++u) if (r_GetState(u, &xs) == ERROR_SUCCESS) return;
+    for (int i = 0; i < SDL_NumJoysticks(); ++i) {
+        if (!SDL_IsGameController(i)) continue;
+        s_pad = SDL_GameControllerOpen(i);
+        if (s_pad) {
+            const char* n = SDL_GameControllerName(s_pad);
+            s_padName = n ? n : "Controller";
+            Log("Xbox-style controller connected through SDL (XInput sees none): %s", s_padName.c_str());
             return;
         }
     }
@@ -94,6 +136,15 @@ static void SdlUpdate() {
             return;
         }
         s_sdlInit = true;
+        // the community list of controller layouts (SDL_GameControllerDB) shipped with the mod, for pads SDL
+        // does not know itself (many DirectInput pads, 8BitDo and other adapters)
+        std::wstring db = g_modDir + L"gamecontrollerdb.txt";
+        char dbu[MAX_PATH * 3];
+        if (GetFileAttributesW(db.c_str()) != INVALID_FILE_ATTRIBUTES &&
+            WideCharToMultiByte(CP_UTF8, 0, db.c_str(), -1, dbu, sizeof(dbu), nullptr, nullptr) > 0) {
+            int n = SDL_GameControllerAddMappingsFromFile(dbu);
+            Log("Controller layouts: %d added from gamecontrollerdb.txt", n);
+        }
         Log("SDL ready, %d controller(s) seen", SDL_NumJoysticks());
         SdlOpenFirst();
     }
@@ -103,7 +154,7 @@ static void SdlUpdate() {
     SDL_PumpEvents();
     bool rescan = false;
     while (SDL_PollEvent(&e)) {
-        if (e.type == SDL_CONTROLLERDEVICEADDED) rescan = true;
+        if (e.type == SDL_CONTROLLERDEVICEADDED || e.type == SDL_JOYDEVICEADDED) rescan = true;
         if (e.type == SDL_CONTROLLERDEVICEREMOVED && s_pad &&
             e.cdevice.which == SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(s_pad))) {
             Log("Controller disconnected: %s", s_padName.c_str());
@@ -364,6 +415,9 @@ static DWORD WINAPI My_XInputGetState(DWORD idx, XINPUT_STATE* st) {
     DWORD r = RawState(idx, st);
     if (r != ERROR_SUCCESS) return r;
     XINPUT_GAMEPAD& g = st->Gamepad;
+    if (g.wButtons || g.bLeftTrigger > 60 || g.bRightTrigger > 60 || abs(g.sThumbLX) > 12000 || abs(g.sThumbLY) > 12000 ||
+        abs(g.sThumbRX) > 12000 || abs(g.sThumbRY) > 12000)
+        g_lastPadKey = GetTickCount();
     if (idx == 0) {
         WORD hide = ComboUpdate(g.wButtons);
         if (s_closeLock) { s_closeLock &= g.wButtons; hide |= s_closeLock; }
@@ -466,6 +520,11 @@ static HRESULT WINAPI Hk_GetDeviceState(IDirectInputDevice8A* d, DWORD cb, LPVOI
     if (!InGameCode(__builtin_return_address(0))) return hr;   // only the game's own reads
     if (SUCCEEDED(hr) && data) {
         int t = DevType(d);
+        if (t == 2 && cb >= sizeof(DIMOUSESTATE) && (((DIMOUSESTATE*)data)->lX || ((DIMOUSESTATE*)data)->lY)) g_lastMouseMove = GetTickCount();
+        if (t == 1 && cb >= 256) {
+            const BYTE* k = (const BYTE*)data;
+            for (DWORD i = 0; i < 256; ++i) if (k[i] & 0x80) { g_lastPadKey = GetTickCount(); break; }
+        }
         bool guard = t != 3 && GetTickCount() - s_menuClosedAt < 350;
         if (g_menuOpen || guard) {
             if (g_menuOpen && t == 2 && cb >= sizeof(DIMOUSESTATE)) {
@@ -488,6 +547,14 @@ static HRESULT WINAPI Hk_GetDeviceState(IDirectInputDevice8A* d, DWORD cb, LPVOI
 static HRESULT WINAPI Hk_GetDeviceData(IDirectInputDevice8A* d, DWORD cbo, LPDIDEVICEOBJECTDATA od, LPDWORD inout, DWORD flags) {
     HRESULT hr = o_GetDeviceData(d, cbo, od, inout, flags);
     if (!InGameCode(__builtin_return_address(0))) return hr;
+    if (SUCCEEDED(hr) && inout && od && !(flags & DIGDD_PEEK)) {
+        int t = DevType(d);
+        for (DWORD i = 0; i < *inout && t != 3; ++i) {
+            auto e = (DIDEVICEOBJECTDATA*)((uint8_t*)od + i * cbo);
+            if (t == 2 && (e->dwOfs == DIMOFS_X || e->dwOfs == DIMOFS_Y) && e->dwData) g_lastMouseMove = GetTickCount();
+            if (t == 1 && (e->dwData & 0x80)) g_lastPadKey = GetTickCount();
+        }
+    }
     bool guard = DevType(d) != 3 && GetTickCount() - s_menuClosedAt < 350;
     if (SUCCEEDED(hr) && inout && (g_menuOpen || guard || (DevType(d) == 3 && s_slot0FromSdl))) {
         if (g_menuOpen && od && DevType(d) == 2) {
