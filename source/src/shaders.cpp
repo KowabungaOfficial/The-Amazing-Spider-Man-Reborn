@@ -36,7 +36,7 @@ static SetPSB_t o_SetPSB;
 
 struct CtabConst { std::string name; int set, reg, count; };
 struct ShaderInfo { uint32_t hash = 0, len = 0; uint32_t tags = 0; int dofBool = -1, bokehBool = -1, ssaoBool = -1; uint32_t shadowBools = 0, sunShadowBools = 0; };
-enum : uint32_t { kDofBlur = 1, kDofMix = 2, kShadowMask = 4, kAlphaRef79 = 8, kShadowParams69 = 16, kShadowOffsets = 32, kUsesC65 = 64, kBorderTol = 128, kScatterBox = 256, kParticleVS = 512 };
+enum : uint32_t { kDofBlur = 1, kDofMix = 2, kShadowMask = 4, kAlphaRef79 = 8, kShadowParams69 = 16, kShadowOffsets = 32, kUsesC65 = 64, kBorderTol = 128, kScatterBox = 256, kParticleVS = 512, kLightPass = 1024 };
 
 static CRITICAL_SECTION s_cs;
 static std::unordered_map<void*, ShaderInfo> s_ps;
@@ -112,6 +112,7 @@ static ShaderInfo Describe(const DWORD* code, bool ps) {
         if (c.name == "kPS_ShadowMapOffset" && c.set == 2 && c.reg == 136) s.tags |= kScatterBox;   // light shafts
         if (c.set == 2 && c.reg <= 69 && c.reg + (c.count ? c.count : 1) > 65 && ps) s.tags |= kUsesC65;
         if (!ps && c.name == "kPTime") s.tags |= kParticleVS;
+        if (ps && c.set == 2 && c.name.rfind("kf4LightShadow", 0) == 0) s.tags |= kLightPass;
     }
     if (g_cfg.dbgShaderDump) {
         static int dumped = 0;
@@ -160,17 +161,17 @@ static const float kBiasK[7] = {1.f, 0.5f, 0.25f, 0.125f, 2.f, 1.f, 1.f};   // s
 static const char* kBiasName[7] = {"x1", "x0.5", "x0.25", "x0.125", "x2", "game's own, no scaling", "1.09 (constant part scaled too)"};
 static ShaderInfo s_curInfo;
 // Debug sweep (dbgFxKeys + F8): consecutive frames, each with one of these, so the same pose can be compared.
-struct SweepStep { int fx, pcf, bias, shfix; float aa; const char* name; };
-extern int g_shFixDbg; extern float g_shadowAAWidthDbg;
+struct SweepStep { int fx, pcf, bias, shfix; float aa; int edge; const char* name; };
+extern int g_shFixDbg, g_edgeFixDbg; extern float g_shadowAAWidthDbg;
 static const SweepStep kSweep[] = {
-    {0, 0, 0, 0, -1.f, "normal"}, {0, 0, 5, 0, -1.f, "game's shadow bias"}, {0, 0, 6, 0, -1.f, "1.09 shadow bias"},
-    {0, 1, 0, 0, -1.f, "filter taps x2 apart"}, {0, 0, 0, 0, 0.f, "no shadow smoothing offsets"},
-    {0, 0, 5, 1, -1.f, "game's own shadows (no taps, no boxes, game's bias)"}, {3, 0, 0, 0, -1.f, "all shadows off"},
-    {0, 0, 0, 0, -1.f, "normal again"}};
+    {0, 0, 0, 0, -1.f, 1, "normal (lamp shadow edge fix on)"}, {0, 0, 0, 0, -1.f, 0, "lamp shadow edge fix off"},
+    {0, 0, 0, 1, -1.f, 0, "game's own shadows, edge fix off"}, {0, 0, 0, 1, -1.f, 1, "game's own shadows, edge fix on"},
+    {0, 0, 0, 0, -1.f, 1, "normal again"}};
 int FxSweepCount() { return (int)(sizeof(kSweep) / sizeof(kSweep[0])); }
 const char* FxSweepSet(int i) {
-    if (i < 0 || i >= FxSweepCount()) { s_fxTest = 0; s_pcfStep = 0; s_biasStep = 0; g_shFixDbg = 0; g_shadowAAWidthDbg = -1.f; return "done"; }
+    if (i < 0 || i >= FxSweepCount()) { s_fxTest = 0; s_pcfStep = 0; s_biasStep = 0; g_shFixDbg = 0; g_shadowAAWidthDbg = -1.f; g_edgeFixDbg = -1; return "done"; }
     s_fxTest = kSweep[i].fx; s_pcfStep = kSweep[i].pcf; s_biasStep = kSweep[i].bias; g_shFixDbg = kSweep[i].shfix; g_shadowAAWidthDbg = kSweep[i].aa;
+    g_edgeFixDbg = kSweep[i].edge;
     return kSweep[i].name;
 }
 static IDirect3DPixelShader9* s_curMix = nullptr;   // the current pixel shader is a final mix (has bBokeh)
@@ -300,6 +301,10 @@ struct ShadowJit {
 // One frame: every distinct set of shadow constants the lit materials and the shadow passes use, with how many
 // draws used it, the cascade matrices' scale (vertex shader c25..c40), and the viewports drawn into the shadow map.
 static float s_vsC[256][4];
+static bool s_ldVpNew = false;              // light dump: a new shadow viewport, log its first draw
+static IDirect3DBaseTexture9* s_texS[4];     // textures on stages 0..3
+static IDirect3DSurface9* s_ldPre = nullptr; static bool s_ldAfter = false, s_ldMaskSaved = false; static char s_ldName[32];
+bool g_ldWantDepth = false;                  // light dump: save the scene depth when the frame is done (postfx)
 static int s_shLog = 0;                    // 1 armed, 2 this frame
 static std::unordered_map<std::string, int> s_shSets;
 static std::vector<std::string> s_shOrder;
@@ -369,7 +374,7 @@ static HRESULT WINAPI Hk_SetDS(IDirect3DDevice9* d, IDirect3DSurface9* ds) {
     return o_SetDS(d, ds);
 }
 static HRESULT WINAPI Hk_SetVP(IDirect3DDevice9* d, const D3DVIEWPORT9* vp) {
-    if (s_shLog == 2 && vp && s_dsAtlas) Log("  shadow viewport %lu %lu %lu x %lu", vp->X, vp->Y, vp->Width, vp->Height);
+    if (s_shLog == 2 && vp && s_dsAtlas) { Log("  shadow viewport %lu %lu %lu x %lu", vp->X, vp->Y, vp->Width, vp->Height); s_ldVpNew = true; }
     float k = 1.f; HRESULT hr;
     UINT q = (vp && s_dsAtlas && ShadowFullBoxes()) ? BoxQuarter(vp->X, vp->Y, vp->Width, vp->Height) : 0;
     if (q) {
@@ -399,6 +404,7 @@ static HRESULT WINAPI Hk_SetSR(IDirect3DDevice9* d, const RECT* r) {
 
 static void FlareKeys();
 static void FlareLogFrame();
+static bool EdgeFixOn();
 static void FxKeys() {
     if (!g_cfg.dbgFxKeys) return;
     FlareKeys();
@@ -411,6 +417,13 @@ static void FxKeys() {
             Log("Debug shadow fix: %s", n[g_shFixDbg]);
         }
         c2 = k2;
+        static bool c4 = false;
+        bool k4 = (GetAsyncKeyState(VK_F4) & 0x8000) != 0;
+        if (k4 && !c4) {
+            g_edgeFixDbg = g_edgeFixDbg < 0 ? 0 : g_edgeFixDbg == 0 ? 1 : -1;
+            Log("Debug lamp shadow edge fix %s", g_edgeFixDbg < 0 ? (EdgeFixOn() ? "setting (on)" : "setting (off)") : g_edgeFixDbg ? "on" : "off");
+        }
+        c4 = k4;
         return;
     }
     static bool f10 = false, f11 = false;
@@ -718,6 +731,7 @@ static HRESULT WINAPI Hk_SetVS(IDirect3DDevice9* d, IDirect3DVertexShader9* vs) 
 }
 static HRESULT WINAPI Hk_SetTex(IDirect3DDevice9* d, DWORD stage, IDirect3DBaseTexture9* t) {
     if (stage == 0) s_tex0 = t;
+    if (stage < 4) s_texS[stage] = t;
     return o_SetTex(d, stage, t);
 }
 static HRESULT WINAPI Hk_SetPS(IDirect3DDevice9* d, IDirect3DPixelShader9* ps) {
@@ -784,9 +798,233 @@ static HRESULT WINAPI Hk_SetPSF(IDirect3DDevice9* d, UINT start, const float* f,
     }
     return o_SetPSF(d, start, f, n);
 }
-static HRESULT WINAPI Hk_DrawP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, UINT b) { NoteDraw(); ShadowLogDraw(); FlareLogDraw(); if (FlareSkip()) return D3D_OK; ShadowJit j(d); BokehOff g(d); FxTest x(d); if (x.skip) return D3D_OK; return o_DrawP(d, t, a, b); }
-static HRESULT WINAPI Hk_DrawIP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, INT a, UINT b, UINT c, UINT e, UINT f) { NoteDraw(); ShadowLogDraw(); FlareLogDraw(); if (FlareSkip()) return D3D_OK; ShadowJit j(d); BokehOff g(d); FxTest x(d); if (x.skip) return D3D_OK; return o_DrawIP(d, t, a, b, c, e, f); }
-static HRESULT WINAPI Hk_DrawPUP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, const void* b, UINT c) { NoteDraw(); ShadowLogDraw(); FlareLogDraw(); if (FlareSkip()) return D3D_OK; ShadowJit j(d); BokehOff g(d); FxTest x(d); if (x.skip) return D3D_OK; return o_DrawPUP(d, t, a, b, c); }
+// Light dump (debug, with F3): the same frame, in drawing order: each shadow viewport with the light's view-projection
+// (vertex shader c0..c3 of its first draw), each screen-space shadow pass and each deferred light, and the
+// textures the first area light reads (its shadow mask s2, the depth s1) saved as ASMReborn\ld_<name>.raw.
+static void SaveSurfRaw(IDirect3DDevice9* d, IDirect3DSurface9* src, const char* name);
+static void SaveTexRaw(IDirect3DDevice9* d, IDirect3DBaseTexture9* bt, const char* name) {
+    if (!bt || bt->GetType() != D3DRTYPE_TEXTURE) return;
+    IDirect3DSurface9* src = nullptr;
+    if (FAILED(((IDirect3DTexture9*)bt)->GetSurfaceLevel(0, &src))) return;
+    SaveSurfRaw(d, src, name);
+    src->Release();
+}
+static RECT s_ldCrop = {0, 0, 0, 0};          // light dump: part of the screen saved (empty: all)
+void LdSaveTex(IDirect3DDevice9* d, IDirect3DBaseTexture9* t, const char* name) { SaveTexRaw(d, t, name); }
+void LdSaveSurfNoCrop(IDirect3DDevice9* d, IDirect3DSurface9* s, const char* name) { RECT c = s_ldCrop; s_ldCrop = {0, 0, 0, 0}; SaveSurfRaw(d, s, name); s_ldCrop = c; }
+static void SaveSurfRaw(IDirect3DDevice9* d, IDirect3DSurface9* src, const char* name) {
+    IDirect3DSurface9 *rt = nullptr, *sys = nullptr;
+    D3DSURFACE_DESC dd; src->GetDesc(&dd);
+    const RECT* cr = nullptr;
+    if (s_ldCrop.right > s_ldCrop.left && (UINT)s_ldCrop.right <= dd.Width && (UINT)s_ldCrop.bottom <= dd.Height) {
+        cr = &s_ldCrop; dd.Width = s_ldCrop.right - s_ldCrop.left; dd.Height = s_ldCrop.bottom - s_ldCrop.top;
+    }
+    Log("LD save %s: %lu x %lu format %d usage %lx pool %d", name, dd.Width, dd.Height, (int)dd.Format, dd.Usage, (int)dd.Pool);
+    if (SUCCEEDED(d->CreateRenderTarget(dd.Width, dd.Height, dd.Format, D3DMULTISAMPLE_NONE, 0, FALSE, &rt, nullptr)) &&
+        SUCCEEDED(d->StretchRect(src, cr, rt, nullptr, D3DTEXF_POINT)) &&
+        SUCCEEDED(d->CreateOffscreenPlainSurface(dd.Width, dd.Height, dd.Format, D3DPOOL_SYSTEMMEM, &sys, nullptr)) &&
+        SUCCEEDED(d->GetRenderTargetData(rt, sys))) {
+        D3DLOCKED_RECT lr;
+        if (SUCCEEDED(sys->LockRect(&lr, nullptr, D3DLOCK_READONLY))) {
+            wchar_t f[MAX_PATH]; swprintf(f, MAX_PATH, L"%lsld_%hs.raw", g_modDir.c_str(), name);
+            if (FILE* o = _wfopen(f, L"wb")) {
+                uint32_t h[4] = {dd.Width, dd.Height, (uint32_t)dd.Format, (uint32_t)lr.Pitch};
+                fwrite(h, 4, 4, o);
+                for (UINT y = 0; y < dd.Height; ++y) fwrite((const char*)lr.pBits + y * lr.Pitch, 1, lr.Pitch, o);
+                fclose(o);
+            }
+            sys->UnlockRect();
+        }
+    } else Log("LD save %s failed", name);
+    if (sys) sys->Release(); if (rt) rt->Release();
+}
+static bool IsAreaFrustum(const float* z, const float* w);
+static void LightLogDraw(IDirect3DDevice9* d) {
+    if (s_shLog != 2) return;
+    char b[3200]; int n = 0;
+    auto C = [&](const float (*c)[4], int r) { n += snprintf(b + n, sizeof(b) - n, " c%d(%.7g %.7g %.7g %.7g)", r, c[r][0], c[r][1], c[r][2], c[r][3]); };
+    if (s_dsAtlas) {
+        if (!s_ldVpNew) return;
+        s_ldVpNew = false;
+        D3DVIEWPORT9 vp; d->GetViewport(&vp);
+        n += snprintf(b + n, sizeof(b) - n, "LD caster vp(%lu %lu %lu %lu) vs=%08x", vp.X, vp.Y, vp.Width, vp.Height, s_curVsInfo.hash);
+        for (int r = 0; r < 7; ++r) C(s_vsC, r);
+        Log("%s", b);
+        return;
+    }
+    // every draw from the first screen-space shadow pass to the last light, with its stencil set-up
+    static int seq = 0;
+    if ((s_curInfo.tags & kShadowMask) && !seq) seq = 1;
+    if (seq && seq < 200) {
+        DWORD v[14] = {}; static const D3DRENDERSTATETYPE rs[14] = {D3DRS_COLORWRITEENABLE, D3DRS_STENCILENABLE, D3DRS_STENCILFUNC, D3DRS_STENCILREF,
+            D3DRS_STENCILMASK, D3DRS_STENCILWRITEMASK, D3DRS_STENCILPASS, D3DRS_STENCILFAIL, D3DRS_STENCILZFAIL, D3DRS_TWOSIDEDSTENCILMODE,
+            D3DRS_CCW_STENCILFUNC, D3DRS_CCW_STENCILPASS, D3DRS_CULLMODE, D3DRS_ZFUNC};
+        for (int i = 0; i < 14; ++i) d->GetRenderState(rs[i], &v[i]);
+        Log("LD seq %d ps=%08x vs=%08x tags=%x cw%lx st%lu f%lu ref%lu m%lx wm%lx pass%lu fail%lu zfail%lu two%lu ccwf%lu ccwpass%lu cull%lu zf%lu c4w %.4g %.4g %.4g",
+            seq, s_curInfo.hash, s_curVsInfo.hash, s_curInfo.tags, v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10], v[11], v[12], v[13],
+            s_vsC[4][2], s_vsC[5][2], s_vsC[6][2]);
+        ++seq;
+    }
+    if (!(s_curInfo.tags & (kShadowMask | kLightPass))) return;
+    IDirect3DSurface9* rt = nullptr; d->GetRenderTarget(0, &rt);
+    D3DVIEWPORT9 vp; d->GetViewport(&vp);
+    bool mask = (s_curInfo.tags & kShadowMask) != 0;
+    n += snprintf(b + n, sizeof(b) - n, "LD %s ps=%08x vs=%08x rt=%p vp(%lu %lu %lu %lu) s0=%p s1=%p s2=%p b%d%d%d%d%d%d", mask ? "mask" : "light",
+                  s_curInfo.hash, s_curVsInfo.hash, (void*)rt, vp.X, vp.Y, vp.Width, vp.Height, (void*)s_texS[0], (void*)s_texS[1], (void*)s_texS[2],
+                  s_psB[0], s_psB[1], s_psB[2], s_psB[3], s_psB[4], s_psB[5]);
+    if (mask && IsAreaFrustum(s_psC[140], s_psC[141])) {
+        static int views = 0;
+        int idx = (int)s_psC[142][0];
+        if (views < 4 && idx >= 0 && idx < 4) {
+            float v[4]; memcpy(v, s_psC[65 + idx], 16);
+            if (ShadowFullBoxes()) BoxExpand(v);
+            float box[4] = {v[2] - v[0], v[3] + v[1], v[2] + v[0], v[3] - v[1]};
+            char nm[32]; snprintf(nm, sizeof(nm), "shadowview%d_s%d", views++, idx);
+            void PostFxShadowView(IDirect3DDevice9*, IDirect3DBaseTexture9*, const float*, const char*);
+            Log("LD %s: box %.5f %.5f %.5f %.5f", nm, box[0], box[1], box[2], box[3]);
+            PostFxShadowView(d, s_texS[0], box, nm);
+        }
+    }
+    if (mask) { for (int r = 65; r <= 69; ++r) C(s_psC, r); for (int r = 135; r <= 144; ++r) C(s_psC, r); }
+    else for (int r = 135; r <= 149; ++r) C(s_psC, r);
+    n += snprintf(b + n, sizeof(b) - n, " VS");
+    for (int r = 4; r <= 6; ++r) C(s_vsC, r);
+    { DWORD cw = 0, st = 0, cull = 0, zf = 0, ze = 0; d->GetRenderState(D3DRS_COLORWRITEENABLE, &cw); d->GetRenderState(D3DRS_STENCILENABLE, &st);
+      d->GetRenderState(D3DRS_CULLMODE, &cull); d->GetRenderState(D3DRS_ZFUNC, &zf); d->GetRenderState(D3DRS_ZENABLE, &ze);
+      n += snprintf(b + n, sizeof(b) - n, " cw%lx st%lu cull%lu z%lu/%lu", cw, st, cull, ze, zf); }
+    Log("%s", b);
+    if (rt) rt->Release();
+    // every deferred light: its light buffer before, after, and drawn again without its shadow (part of the screen)
+    static int nLight = 0;
+    if (!mask && nLight < 14) {
+        if (nLight == 0) { s_ldCrop = {1900, 0, 3300, 1100}; g_ldWantDepth = true; }
+        if (s_curInfo.hash == 0x45c30a1au && !s_ldMaskSaved) { s_ldMaskSaved = true; SaveTexRaw(d, s_texS[2], "mask"); }
+        IDirect3DSurface9* cur = nullptr; d->GetRenderTarget(0, &cur);
+        if (cur) {
+            D3DSURFACE_DESC dd; cur->GetDesc(&dd);
+            if (s_ldPre) { s_ldPre->Release(); s_ldPre = nullptr; }
+            if (SUCCEEDED(d->CreateRenderTarget(dd.Width, dd.Height, dd.Format, D3DMULTISAMPLE_NONE, 0, FALSE, &s_ldPre, nullptr)) &&
+                SUCCEEDED(d->StretchRect(cur, nullptr, s_ldPre, nullptr, D3DTEXF_POINT))) {
+                snprintf(s_ldName, sizeof(s_ldName), "L%02d_%08x", nLight, s_curInfo.hash);
+                char nm[48]; snprintf(nm, sizeof(nm), "%s_pre", s_ldName); SaveSurfRaw(d, s_ldPre, nm);
+                s_ldAfter = true;
+            }
+            cur->Release();
+        }
+        ++nLight;
+    }
+}
+// After the armed draw: save the result, then draw it once more into the "before" copy with no shadow (c143 = 0).
+template <class F> static void LightDumpAfter(IDirect3DDevice9* d, F draw) {
+    if (!s_ldAfter) return;
+    s_ldAfter = false;
+    IDirect3DSurface9* cur = nullptr; d->GetRenderTarget(0, &cur);
+    if (!cur || !s_ldPre) { if (cur) cur->Release(); return; }
+    char nm[48]; snprintf(nm, sizeof(nm), "%s_post", s_ldName); SaveSurfRaw(d, cur, nm);
+    D3DVIEWPORT9 vp; d->GetViewport(&vp); RECT sr; d->GetScissorRect(&sr);
+    d->SetRenderTarget(0, s_ldPre); d->SetViewport(&vp); d->SetScissorRect(&sr);
+    float z[4] = {0, 0, 0, 0}; o_SetPSF(d, 143, z, 1);
+    draw();
+    o_SetPSF(d, 143, s_psC[143], 1);
+    snprintf(nm, sizeof(nm), "%s_noshadow", s_ldName); SaveSurfRaw(d, s_ldPre, nm);
+    d->SetRenderTarget(0, cur); d->SetViewport(&vp); d->SetScissorRect(&sr);
+    cur->Release(); s_ldPre->Release(); s_ldPre = nullptr;
+}
+// z: the projection's depth row, w: its w row (row . position). True for a perspective frustum whose near plane is at
+// least a metre from its apex (an area light: the near plane is the light's rectangle). Light dump only.
+static bool IsAreaFrustum(const float* z, const float* w) {
+    float ww = w[0] * w[0] + w[1] * w[1] + w[2] * w[2];
+    if (ww < 0.25f) return false;   // not a perspective projection (the sun's cascades)
+    int i = fabsf(w[0]) > fabsf(w[1]) ? 0 : 1; if (fabsf(w[2]) > fabsf(w[i])) i = 2;
+    float k = z[i] / w[i];
+    for (int j = 0; j < 3; ++j) if (fabsf(z[j] - k * w[j]) > 1e-3f * (fabsf(z[j]) + 1e-2f)) return false;
+    if (!(k > 1.00001f)) return false;
+    float c = z[3] - k * w[3], nw = -c / k;   // near plane, in w's units
+    return nw / sqrtf(ww) >= 1.f;
+}
+// Lamp shadow edges. A shadowed lamp (a spot, or a lit doorway or window) sees the world through a square: its
+// shadow map holds, for each direction in that square, how far its light gets. The square is just big enough for the
+// lamp's beam, so near its edges the beam is faint, and the level is built to block it there. Where a door frame
+// runs along the square's edge but not quite parallel to it, a sliver at the very edge is left with nothing in it,
+// and the faint light that goes through the sliver is drawn as a thin bright line wherever it lands: the diagonal
+// line across the BIOLAB doors in Oscorp (chapter 1, from the room the man in the suit comes out of), which the
+// game draws without the mod too. The fix replaces the game's screen-space shadow pass for these lamps (the shader
+// that turns the shadow map into the shadow on screen) with the same pass plus one more check: a point in the
+// outermost 3% of the square (on each side) is also in shadow when the shadow map, just inside that band, holds
+// something much nearer the lamp than the point (closer than 80% of its distance, so a wall the light only grazes
+// does not shadow itself). Everywhere else, and wherever nothing near is in the way, the pass gives exactly the
+// game's result; at the edge band it can only add shadow, never take it away.
+static const char* kEdgeMaskSrc = R"(
+sampler2D ShadowMap : register(s0);
+sampler2D DepthTexture : register(s1);
+float4 Box[4] : register(c65);
+float4 ShadowParams : register(c69);
+float4 ZBufConsts : register(c135);
+float4 UnprojXY : register(c136);
+float4 HalfPixel : register(c137);
+float4 VS0 : register(c138);
+float4 VS1 : register(c139);
+float4 VS2 : register(c140);
+float4 VS3 : register(c141);
+float4 SectionIndex : register(c142);
+float T(float2 uv, float z) { return tex2Dproj(ShadowMap, float4(uv, z, 1)).x; }
+float Taps(float2 uv, float z, float h) {
+#if TAPS == 4
+    return (4 - T(uv, z) - T(uv + float2(h, 0), z) - T(uv + float2(h, h), z) - T(uv + float2(-h, h), z)) * 0.25;
+#else
+    return 1 - T(uv + float2(h, h), z);
+#endif
+}
+float4 main(float4 t : TEXCOORD0) : COLOR0 {
+    float2 ndc = t.xy / t.w;
+    float2 suv = ndc * 0.5 + HalfPixel.xy + 0.5;
+    float d = tex2D(DepthTexture, suv).x;
+    float zv = ZBufConsts.z / ((d - ZBufConsts.x) * ZBufConsts.y - ZBufConsts.w);
+    float4 p = float4(ndc * zv * UnprojXY.xy, zv, 1);
+    float w = dot(p, VS3);
+    float3 s = float3(dot(p, VS0), dot(p, VS1), dot(p, VS2)) / w;
+    float x = SectionIndex.x, i = x >= 0 ? floor(x) : ceil(x);
+    float4 b = i == 0 ? Box[0] : i == 1 ? Box[1] : i == 2 ? Box[2] : i == 3 ? Box[3] : 0;
+    float h = 0.5 / ShadowParams.x;
+    float sh = Taps(s.xy * b.xy + b.zw, s.z, h);
+    // the edge band: depth row = A * w row + B (a perspective projection), so a depth at k times the distance is A + B / (k w)
+    float ww = dot(VS3.xyz, VS3.xyz);
+    float A = dot(VS2.xyz, VS3.xyz) / max(ww, 1e-12), B = VS2.w - A * VS3.w;
+    float2 c = clamp(s.xy, -0.97, 0.97);
+    float g = Taps(c * b.xy + b.zw, A + B / (0.8 * w), h);
+    if (ww < 0.25 || all(c == s.xy)) g = 0;
+    sh = max(sh, g);
+    return float4(sh, sh, sh, sh);
+}
+)";
+int g_edgeFixDbg = -1;                     // debug (Ctrl+F4): -1 setting, 0 off, 1 on
+static bool EdgeFixOn() { return g_edgeFixDbg >= 0 ? g_edgeFixDbg != 0 : g_cfg.shadowEdgeFix != 0; }
+IDirect3DPixelShader9* PostFxCompileGamePS(IDirect3DDevice9* dev, const std::string& src);
+static IDirect3DPixelShader9* s_edgePS[2] = {};   // four taps (the game's ps 512c65b8), one tap (ps 20bceb43)
+static IDirect3DDevice9* s_edgeDev = nullptr;   // shaders survive a Reset; a new device drops them (they were the old one's)
+static bool s_edgeTried = false;
+struct EdgeGuard {
+    IDirect3DDevice9* d; bool set = false;
+    explicit EdgeGuard(IDirect3DDevice9* dev) : d(dev) {
+        if (!(s_curInfo.tags & kShadowMask) || !EdgeFixOn()) return;
+        int k = s_curInfo.hash == 0x512c65b8u ? 0 : s_curInfo.hash == 0x20bceb43u ? 1 : -1;
+        if (k < 0) return;
+        if (s_edgeDev != d) { s_edgePS[0] = s_edgePS[1] = nullptr; s_edgeTried = false; s_edgeDev = d; }
+        if (!s_edgeTried) {
+            s_edgeTried = true;
+            for (int j = 0; j < 2; ++j) {
+                s_edgePS[j] = PostFxCompileGamePS(d, std::string("#define TAPS ") + (j ? "1" : "4") + "\n" + kEdgeMaskSrc);
+                if (!s_edgePS[j]) Log("Lamp shadow edge fix: shader %d did not compile, fix off", j);
+            }
+        }
+        if (!s_edgePS[k]) return;
+        o_SetPS(d, s_edgePS[k]); set = true;
+    }
+    ~EdgeGuard() { if (set) o_SetPS(d, (IDirect3DPixelShader9*)s_curPs); }
+};
+static HRESULT WINAPI Hk_DrawP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, UINT b) { NoteDraw(); ShadowLogDraw(); LightLogDraw(d); FlareLogDraw(); if (FlareSkip()) return D3D_OK; ShadowJit j(d); EdgeGuard eg(d); BokehOff g(d); FxTest x(d); if (x.skip) return D3D_OK; HRESULT hr = o_DrawP(d, t, a, b); LightDumpAfter(d, [&] { o_DrawP(d, t, a, b); }); return hr; }
+static HRESULT WINAPI Hk_DrawIP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, INT a, UINT b, UINT c, UINT e, UINT f) { NoteDraw(); ShadowLogDraw(); LightLogDraw(d); FlareLogDraw(); if (FlareSkip()) return D3D_OK; ShadowJit j(d); EdgeGuard eg(d); BokehOff g(d); FxTest x(d); if (x.skip) return D3D_OK; HRESULT hr = o_DrawIP(d, t, a, b, c, e, f); LightDumpAfter(d, [&] { o_DrawIP(d, t, a, b, c, e, f); }); return hr; }
+static HRESULT WINAPI Hk_DrawPUP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, const void* b, UINT c) { NoteDraw(); ShadowLogDraw(); LightLogDraw(d); FlareLogDraw(); if (FlareSkip()) return D3D_OK; ShadowJit j(d); EdgeGuard eg(d); BokehOff g(d); FxTest x(d); if (x.skip) return D3D_OK; HRESULT hr = o_DrawPUP(d, t, a, b, c); LightDumpAfter(d, [&] { o_DrawPUP(d, t, a, b, c); }); return hr; }
 static DWORD ScaleBias(DWORD v, bool slope);
 static HRESULT WINAPI Hk_SetRS(IDirect3DDevice9* d, D3DRENDERSTATETYPE s, DWORD v) {
     if (s == D3DRS_DEPTHBIAS) s_rawConst = v;
@@ -849,10 +1087,8 @@ void ShadersInstall(IDirect3DDevice9* dev) {
     if ((p = VtableHook(dev, 47, (void*)&Hk_SetVP))) o_SetVP = (SetVP_t)p;
     if ((p = VtableHook(dev, 43, (void*)&Hk_Clear))) o_Clear = (Clear_t)p;
     if ((p = VtableHook(dev, 75, (void*)&Hk_SetSR))) o_SetSR = (SetSR_t)p;
-    if (g_cfg.dbgFxKeys) {
-        if ((p = VtableHook(dev, 94, (void*)&Hk_SetVSF))) o_SetVSF = (SetVSF_t)p;
-        Log("Debug lighting test keys on (F10, F11)");
-    }
+    if ((p = VtableHook(dev, 94, (void*)&Hk_SetVSF))) o_SetVSF = (SetVSF_t)p;   // area light shadows, debug
+    if (g_cfg.dbgFxKeys) Log("Debug lighting test keys on (F10, F11)");
     // lens flares: which particle draw uses which texture
     if ((p = VtableHook(dev, 91, (void*)&Hk_CreateVS))) o_CreateVS = (CreateVS_t)p;
     if ((p = VtableHook(dev, 92, (void*)&Hk_SetVS))) o_SetVS = (SetVS_t)p;

@@ -50,6 +50,18 @@ NEW IN 1.09
   reach through a wall. That part is now the game's own. Checked in the
   same scenes against the game run without the mod, and on faces, which
   still show none of the marks 1.07 fixed.
+- Thin line of light on the BIOLAB doors in Oscorp (chapter 1, where the man
+  in the suit comes out of a doorway towards Gwen): a diagonal line of light
+  ran across the left door. The game draws it without the mod too. The lamp
+  in that doorway's room sees the world through a square, and the door
+  frame above the doorway runs along the square's top edge but not quite
+  parallel to it, so a sliver at the very edge had nothing in it and the
+  lamp's light got through as a line. The mod now draws these lamps'
+  shadows with one more check: in the outermost 3% of a lamp's square, a
+  point is also in shadow when something much nearer the lamp (a door
+  frame) is just inside the edge. Elsewhere the shadows are the game's own.
+  On by default; "Lamp shadow edge fix" in the F1 menu (Graphics) or
+  shadowEdgeFix=0 in ASMReborn.ini turns it off.
 - Flickering shadow under a chin (the man in the suit after the Rhino is led
   past): 1.08's shadow smoothing moved the shadow lookups through 64
   positions in a slowly drifting order, and on moving characters, where TAA
@@ -444,11 +456,6 @@ NOT YET DONE
 - The FOV slider is matched to the game's standard camera (45 degrees
   vertical, from the game's camera data). Web-swinging and zoomed shots
   keep their own widening and zoom on top of your setting.
-- A thin diagonal line of light on the BIOLAB doors in Oscorp (chapter 1):
-  the game draws it without the mod too (checked with the mod's DLL taken
-  out, and with the shadow settings at the game's own): a lamp's light gets
-  through a narrow strip that nothing in the level blocks. Closing it would
-  mean making every shadow thicker, so it is left as the game draws it.
 - If the game ever closes by itself, ASMReborn\ASMReborn.log says what
   happened. Please include it in a bug report.
 

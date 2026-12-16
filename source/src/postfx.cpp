@@ -409,6 +409,78 @@ static Blob* Compile(const std::string& src, const char* profile) {
     return code;
 }
 
+// A replacement for one of the game's own pixel shaders (shaders.cpp): compiled here, where the compiler is.
+IDirect3DPixelShader9* PostFxCompileGamePS(IDirect3DDevice9* dev, const std::string& src) {
+    Blob* b = Compile(src, "ps_3_0");
+    if (!b) return nullptr;
+    IDirect3DPixelShader9* ps = nullptr;
+    if (FAILED(dev->CreatePixelShader((DWORD*)b->Ptr(), &ps))) ps = nullptr;
+    b->Release();
+    return ps;
+}
+
+// Debug (light dump, F3): a picture of one light's part of the shadow map. Each pixel holds the depth stored there
+// (found by halving the range 16 times with the shadow map's own depth compare), 16 bits in red (high) and green.
+void LdSaveSurfNoCrop(IDirect3DDevice9* d, IDirect3DSurface9* s, const char* name);
+void PostFxShadowView(IDirect3DDevice9* dev, IDirect3DBaseTexture9* atlas, const float box[4], const char* name) {
+    static IDirect3DPixelShader9* ps = nullptr; static IDirect3DVertexShader9* vs = nullptr; static bool tried = false;
+    if (!tried) {
+        tried = true;
+        Blob* b = Compile(R"(
+struct VSO { float4 pos : POSITION; float2 uv : TEXCOORD0; };
+VSO main(float3 p : POSITION, float2 uv : TEXCOORD0) { VSO o; o.pos = float4(p.xy, 0.0, 1.0); o.uv = uv; return o; }
+)", "vs_3_0");
+        if (b) { dev->CreateVertexShader((DWORD*)b->Ptr(), &vs); b->Release(); }
+        b = Compile(R"(
+sampler2D sm : register(s0);
+float4 box : register(c0);
+float4 main(float2 t : TEXCOORD0) : COLOR0 {
+    float2 uv = box.xy + t * (box.zw - box.xy);
+    float lo = 0, hi = 1;
+    [unroll] for (int i = 0; i < 16; i++) {
+        float mid = 0.5 * (lo + hi);
+        float s = tex2Dproj(sm, float4(uv, mid, 1)).r;   // 1 when mid is nearer than the stored depth
+        if (s > 0.5) lo = mid; else hi = mid;
+    }
+    float d = 0.5 * (lo + hi) * 65535.0;
+    float h = floor(d / 256.0);
+    return float4(h / 255.0, (d - h * 256.0) / 255.0, 0, 1);
+}
+)", "ps_3_0");
+        if (b) { dev->CreatePixelShader((DWORD*)b->Ptr(), &ps); b->Release(); }
+    }
+    if (!ps || !vs || !atlas) return;
+    IDirect3DStateBlock9* sb = nullptr;
+    if (FAILED(dev->CreateStateBlock(D3DSBT_ALL, &sb))) return;
+    IDirect3DSurface9 *rt0 = nullptr, *ds = nullptr, *out = nullptr;
+    dev->GetRenderTarget(0, &rt0); dev->GetDepthStencilSurface(&ds);
+    const UINT N = 2048;
+    if (SUCCEEDED(dev->CreateRenderTarget(N, N, D3DFMT_A8R8G8B8, D3DMULTISAMPLE_NONE, 0, FALSE, &out, nullptr))) {
+        dev->SetRenderTarget(0, out); dev->SetDepthStencilSurface(nullptr);
+        D3DVIEWPORT9 vp = {0, 0, N, N, 0.f, 1.f}; dev->SetViewport(&vp);
+        dev->SetRenderState(D3DRS_ZENABLE, FALSE); dev->SetRenderState(D3DRS_STENCILENABLE, FALSE);
+        dev->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE); dev->SetRenderState(D3DRS_COLORWRITEENABLE, 0xF);
+        dev->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE); dev->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
+        dev->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE); dev->SetRenderState(D3DRS_CLIPPLANEENABLE, 0);
+        dev->SetVertexShader(vs); dev->SetPixelShader(ps);
+        dev->SetTexture(0, atlas);
+        dev->SetSamplerState(0, D3DSAMP_MINFILTER, D3DTEXF_POINT); dev->SetSamplerState(0, D3DSAMP_MAGFILTER, D3DTEXF_POINT);
+        dev->SetSamplerState(0, D3DSAMP_MIPFILTER, D3DTEXF_NONE);
+        dev->SetPixelShaderConstantF(0, box, 1);
+        dev->SetFVF(D3DFVF_XYZ | D3DFVF_TEX1);
+        struct V { float x, y, z, u, v; };
+        const float h = 1.f / N;   // D3D9 half-pixel
+        V q[4] = {{-1 - h, 1 + h, 0, 0, 0}, {1 - h, 1 + h, 0, 1, 0}, {-1 - h, -1 + h, 0, 0, 1}, {1 - h, -1 + h, 0, 1, 1}};
+        dev->DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, q, sizeof(V));
+        LdSaveSurfNoCrop(dev, out, name);
+        out->Release();
+    }
+    sb->Apply(); sb->Release();
+    dev->SetRenderTarget(0, rt0); dev->SetDepthStencilSurface(ds);
+    if (rt0) rt0->Release();
+    if (ds) ds->Release();
+}
+
 static bool CreateShaders(IDirect3DDevice9* dev) {
     if (s_psFinal) return true;
     if (s_shaderFailed) return false;
@@ -701,6 +773,8 @@ static bool TaaPass(IDirect3DDevice9* dev, IDirect3DTexture9** src) {
             dev->SetTexture(0, nullptr);
             pd->Release();
             s_prevDepthValid = true;
+            extern bool g_ldWantDepth; void LdSaveTex(IDirect3DDevice9*, IDirect3DBaseTexture9*, const char*);
+            if (g_ldWantDepth) { g_ldWantDepth = false; LdSaveTex(dev, s_prevDepth, "depth"); }
         }
     }
     out->Release();

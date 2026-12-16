@@ -366,6 +366,8 @@ static void TabGraphics() {
     SliderF("Shadow smoothing width", &g_cfg.shadowAAWidth, 0.5f, 3.f, "%.1f texels", "How far the lookups move. More is smoother and softer.");
     Check("Shadow bias follows resolution", &g_cfg.shadowBiasFix,
           "With shadow maps above 2048 the game's shadow bias shrinks, and faces and clothes start shadowing themselves: small hard-edged marks and thin streaks. This keeps the bias the game was tuned for. Applies at once.");
+    Check("Lamp shadow edge fix", &g_cfg.shadowEdgeFix,
+          "Some lamps leak a thin line of light past the edge of a door frame (the diagonal line on the BIOLAB doors in Oscorp). This keeps the frame's shadow going to the edge of the lamp's beam. Applies at once.");
 
     ImGui::SeparatorText("Vulkan (DXVK)");
     ImGui::BeginDisabled(g_cfg.renderer != R_VULKAN);

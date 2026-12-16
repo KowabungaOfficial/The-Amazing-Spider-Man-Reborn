@@ -71,6 +71,7 @@ struct Settings {
     int shadowAA      = 1;     // with TAA: move shadow lookups by a sub-texel amount each frame (smooth shadow edges)
     float shadowAAWidth = 1.5f; // how far, in shadow-map texels
     int shadowBiasFix = 1;     // scale the shadow-pass depth bias with the shadow map size (no self-shadow patches)
+    int shadowEdgeFix = 1;     // lamps: a door frame at the edge of a lamp's shadow view also shadows the last sliver (no thin light lines)
     int shadowRes     = 0;     // 0 = the game's size for the shadow quality, else 1024 / 2048 / 4096 / 8192
     // post-processing
     int   pfxEnabled  = 1;

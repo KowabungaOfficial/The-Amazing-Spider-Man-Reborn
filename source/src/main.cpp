@@ -267,7 +267,7 @@ static void WaitForPreviousInstance() {
     if (h) { WaitForSingleObject(h, 15000); CloseHandle(h); }
 }
 
-// The frame captures (cap_*.raw, F8), the speed recording (speed.bin) and the shader dump (shaders.txt and the
+// The frame captures (cap_*.raw, F8), the light dump's textures (ld_*.raw, F3), the speed recording (speed.bin) and the shader dump (shaders.txt and the
 // shaders folder) are only for debugging and can take hundreds of megabytes: they are removed at start once
 // their debug options are off.
 static int DeleteMatching(const std::wstring& dir, const wchar_t* pattern) {
@@ -284,6 +284,7 @@ static int DeleteMatching(const std::wstring& dir, const wchar_t* pattern) {
 static void RemoveDebugFiles() {
     int n = 0;
     if (!g_cfg.dbgTaaKeys) n += DeleteMatching(g_modDir, L"cap_*.raw");
+    if (!g_cfg.dbgFxKeys) n += DeleteMatching(g_modDir, L"ld_*.raw");
     if (!g_cfg.dbgSpeedProbe && DeleteFileW((g_modDir + L"speed.bin").c_str())) ++n;
     if (!g_cfg.dbgShaderDump) {
         if (DeleteFileW((g_modDir + L"shaders.txt").c_str())) ++n;
