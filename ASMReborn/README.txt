@@ -39,6 +39,17 @@ NEW IN 1.09
   test PC (120 FPS cap) showed about 100 to 120 FPS. If you would rather have the
   frame rate, choose 4096, or set shadowPerLight=0 in ASMReborn.ini for
   1.08's behaviour.
+- Light through walls in Oscorp: the lab lights showed through the walls
+  around the BioDome lab, so the robot's shadow appeared on the corridor
+  floor and walls outside the lab glass, and teal light lit the corridor
+  walls and door frames where the Rhino is led past. The cause was 1.07's
+  shadow bias fix: it scaled both parts of the game's shadow bias with the
+  shadow map size, but only the slope part depends on the map size (it is
+  counted in shadow-map pixels); the other part is a fixed depth offset,
+  and with 1.09's 16384 map it became 8 to 32 times the game's, enough to
+  reach through a wall. That part is now the game's own. Checked in the
+  same scenes against the game run without the mod, and on faces, which
+  still show none of the marks 1.07 fixed.
 - Flickering shadow under a chin (the man in the suit after the Rhino is led
   past): 1.08's shadow smoothing moved the shadow lookups through 64
   positions in a slowly drifting order, and on moving characters, where TAA
@@ -433,6 +444,11 @@ NOT YET DONE
 - The FOV slider is matched to the game's standard camera (45 degrees
   vertical, from the game's camera data). Web-swinging and zoomed shots
   keep their own widening and zoom on top of your setting.
+- A thin diagonal line of light on the BIOLAB doors in Oscorp (chapter 1):
+  the game draws it without the mod too (checked with the mod's DLL taken
+  out, and with the shadow settings at the game's own): a lamp's light gets
+  through a narrow strip that nothing in the level blocks. Closing it would
+  mean making every shadow thicker, so it is left as the game draws it.
 - If the game ever closes by itself, ASMReborn\ASMReborn.log says what
   happened. Please include it in a bug report.
 

@@ -150,22 +150,27 @@ static void NoteBind(void* ps) {
     if (it != s_ps.end() && (it->second.tags & (kDofBlur | kDofMix))) ++s_binds[it->second.hash];
 }
 // [Debug] dbgFxKeys=1: F10 switches parts of the lighting off to compare (1 SSAO, 2 sun shadows, 3 all shadows,
-// 4 SSAO and all shadows), F11 scales the shadow pass's depth bias (x1, x2, x4, x8, x0.5).
+// 4 SSAO and all shadows), F11 scales the shadow pass's slope bias (x1, x0.5, x0.25, x0.125, x2, the game's own,
+// the 1.09 scaling).
 static int s_fxTest = 0, s_biasStep = 0, s_arefStep = 0, s_pcfStep = 0;
 static const float kPcfK[3] = {1.f, 0.5f, 0.25f};   // shadow map size the shaders are told: wider filter taps
 static const float kArefMin[4] = {0.f, 0.35f, 0.5f, 0.65f};
-static const float kBiasK[6] = {1.f, 2.f, 4.f, 8.f, 0.5f, 1.f};   // 5: the game's own bias (size fix off)
+static const float kBiasK[7] = {1.f, 0.5f, 0.25f, 0.125f, 2.f, 1.f, 1.f};   // slope part; 5: the game's own bias (no scaling
+// at all); 6: the 1.09 scaling, where the constant part grew with the map too
+static const char* kBiasName[7] = {"x1", "x0.5", "x0.25", "x0.125", "x2", "game's own, no scaling", "1.09 (constant part scaled too)"};
 static ShaderInfo s_curInfo;
 // Debug sweep (dbgFxKeys + F8): consecutive frames, each with one of these, so the same pose can be compared.
-struct SweepStep { int fx, pcf, bias; const char* name; };
+struct SweepStep { int fx, pcf, bias, shfix; float aa; const char* name; };
+extern int g_shFixDbg; extern float g_shadowAAWidthDbg;
 static const SweepStep kSweep[] = {
-    {0, 0, 0, "normal"}, {0, 0, 5, "game's shadow bias (fix off)"}, {2, 0, 0, "sun shadows off"}, {0, 0, 0, "normal"},
-    {0, 0, 5, "game's shadow bias (fix off)"}, {1, 0, 0, "SSAO off"}, {0, 0, 0, "normal"},
-    {0, 0, 5, "game's shadow bias (fix off)"}, {0, 0, 1, "shadow bias x2 more"}, {0, 0, 0, "normal again"}};
+    {0, 0, 0, 0, -1.f, "normal"}, {0, 0, 5, 0, -1.f, "game's shadow bias"}, {0, 0, 6, 0, -1.f, "1.09 shadow bias"},
+    {0, 1, 0, 0, -1.f, "filter taps x2 apart"}, {0, 0, 0, 0, 0.f, "no shadow smoothing offsets"},
+    {0, 0, 5, 1, -1.f, "game's own shadows (no taps, no boxes, game's bias)"}, {3, 0, 0, 0, -1.f, "all shadows off"},
+    {0, 0, 0, 0, -1.f, "normal again"}};
 int FxSweepCount() { return (int)(sizeof(kSweep) / sizeof(kSweep[0])); }
 const char* FxSweepSet(int i) {
-    if (i < 0 || i >= FxSweepCount()) { s_fxTest = 0; s_pcfStep = 0; s_biasStep = 0; return "done"; }
-    s_fxTest = kSweep[i].fx; s_pcfStep = kSweep[i].pcf; s_biasStep = kSweep[i].bias;
+    if (i < 0 || i >= FxSweepCount()) { s_fxTest = 0; s_pcfStep = 0; s_biasStep = 0; g_shFixDbg = 0; g_shadowAAWidthDbg = -1.f; return "done"; }
+    s_fxTest = kSweep[i].fx; s_pcfStep = kSweep[i].pcf; s_biasStep = kSweep[i].bias; g_shFixDbg = kSweep[i].shfix; g_shadowAAWidthDbg = kSweep[i].aa;
     return kSweep[i].name;
 }
 static IDirect3DPixelShader9* s_curMix = nullptr;   // the current pixel shader is a final mix (has bBokeh)
@@ -414,7 +419,7 @@ static void FxKeys() {
         static const char* n[] = {"normal", "SSAO off", "sun shadows off", "all shadows off", "SSAO and all shadows off"};
         s_fxTest = (s_fxTest + 1) % 5; Log("Debug lighting test: %s", n[s_fxTest]);
     }
-    if (k11 && !f11) { s_biasStep = (s_biasStep + 1) % 6; Log("Debug shadow depth bias x%.1f%s", kBiasK[s_biasStep], s_biasStep == 5 ? " (game's own, size fix off)" : ""); }
+    if (k11 && !f11) { s_biasStep = (s_biasStep + 1) % 7; Log("Debug shadow depth bias %s", kBiasName[s_biasStep]); }
     extern bool g_taaNoReject;
     static bool f6 = false;
     bool k6 = (GetAsyncKeyState(VK_F6) & 0x8000) != 0;
@@ -738,6 +743,8 @@ struct BokehOff {
     }
     ~BokehOff() { if (on) { BOOL t = TRUE; o_SetPSB(d, s_curBokehReg, &t, 1); } }
 };
+typedef HRESULT (WINAPI* SetRS_t)(IDirect3DDevice9*, D3DRENDERSTATETYPE, DWORD);
+static SetRS_t o_SetRS;
 // Debug lighting test: bools switched off for one draw, then put back; a shadow mask draw is skipped.
 struct FxTest {
     IDirect3DDevice9* d; uint32_t off = 0; bool skip = false, aref = false, pcf = false;
@@ -780,9 +787,7 @@ static HRESULT WINAPI Hk_SetPSF(IDirect3DDevice9* d, UINT start, const float* f,
 static HRESULT WINAPI Hk_DrawP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, UINT b) { NoteDraw(); ShadowLogDraw(); FlareLogDraw(); if (FlareSkip()) return D3D_OK; ShadowJit j(d); BokehOff g(d); FxTest x(d); if (x.skip) return D3D_OK; return o_DrawP(d, t, a, b); }
 static HRESULT WINAPI Hk_DrawIP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, INT a, UINT b, UINT c, UINT e, UINT f) { NoteDraw(); ShadowLogDraw(); FlareLogDraw(); if (FlareSkip()) return D3D_OK; ShadowJit j(d); BokehOff g(d); FxTest x(d); if (x.skip) return D3D_OK; return o_DrawIP(d, t, a, b, c, e, f); }
 static HRESULT WINAPI Hk_DrawPUP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, const void* b, UINT c) { NoteDraw(); ShadowLogDraw(); FlareLogDraw(); if (FlareSkip()) return D3D_OK; ShadowJit j(d); BokehOff g(d); FxTest x(d); if (x.skip) return D3D_OK; return o_DrawPUP(d, t, a, b, c); }
-typedef HRESULT (WINAPI* SetRS_t)(IDirect3DDevice9*, D3DRENDERSTATETYPE, DWORD);
-static SetRS_t o_SetRS;
-static DWORD ScaleBias(DWORD v);
+static DWORD ScaleBias(DWORD v, bool slope);
 static HRESULT WINAPI Hk_SetRS(IDirect3DDevice9* d, D3DRENDERSTATETYPE s, DWORD v) {
     if (s == D3DRS_DEPTHBIAS) s_rawConst = v;
     else if (s == D3DRS_ALPHABLENDENABLE) s_rsBlend = v;
@@ -790,7 +795,7 @@ static HRESULT WINAPI Hk_SetRS(IDirect3DDevice9* d, D3DRENDERSTATETYPE s, DWORD 
     else if (s == D3DRS_DESTBLEND) s_rsDst = v;
     else if (s == D3DRS_ZWRITEENABLE) s_rsZWrite = v;
     if (s == D3DRS_SLOPESCALEDEPTHBIAS) s_rawSlope = v;
-    if (s == D3DRS_DEPTHBIAS || s == D3DRS_SLOPESCALEDEPTHBIAS) v = ScaleBias(v);
+    if (s == D3DRS_DEPTHBIAS || s == D3DRS_SLOPESCALEDEPTHBIAS) v = ScaleBias(v, s == D3DRS_SLOPESCALEDEPTHBIAS);
     if (g_cfg.dbgFxKeys && (s == D3DRS_DEPTHBIAS || s == D3DRS_SLOPESCALEDEPTHBIAS)) {
         static int n = 0;
         float f; memcpy(&f, &v, 4);
@@ -798,23 +803,26 @@ static HRESULT WINAPI Hk_SetRS(IDirect3DDevice9* d, D3DRENDERSTATETYPE s, DWORD 
     }
     return o_SetRS(d, s, v);
 }
-static DWORD ScaleBias(DWORD v) {
-    {
-        // Only the shadow passes set a depth bias (sun: slope -0.5, const -2.5e-6; other lights: -2, -2.4e-7). The
-        // game tuned it for a 1024-2048 shadow map: the slope part is counted in shadow-map texels, so a bigger map
-        // shrinks it in world terms (x4 at 8192) and faces and clothes start shadowing themselves near the edge of the
-        // light (small hard-edged patches and streaks). Scaling the bias with the map keeps the game's own amount.
-        float k = s_biasStep ? kBiasK[s_biasStep] : 1.f;
-        if (g_cfg.shadowBiasFix && s_biasStep != 5) { int sz = GameShadowSize(); if (sz > 2048 && sz <= 16384) k *= sz / 2048.f; }
-        // a widened light box has smaller texels again: the same in world terms means as much more bias
-        k *= s_boxK;
-        if (k != 1.f) { float f; memcpy(&f, &v, 4); f *= k; memcpy(&v, &f, 4); }
+static DWORD ScaleBias(DWORD v, bool slope) {
+    // Only the shadow passes set a depth bias (sun: slope -0.5, const -2.5e-6; other lights: -2, -2.4e-7). The slope
+    // part is counted per shadow-map texel, so a bigger map (and a widened light box) shrinks it in world terms, and
+    // faces and clothes start shadowing themselves near the edge of the light (small hard-edged patches and streaks).
+    // Scaling the slope part with the map keeps the game's own amount. The constant part is a plain depth offset that
+    // does not depend on the map size: scaling it too (1.09) pushed the lab lights' depth test far enough to see
+    // through walls (the robot's shadow on the corridor outside the lab, light lines at door edges).
+    int st = s_biasStep;
+    float k = 1.f;
+    if (st != 5 && (slope || st == 6)) {
+        if (slope) k = kBiasK[st];
+        if (g_cfg.shadowBiasFix) { int sz = GameShadowSize(); if (sz > 2048 && sz <= 16384) k *= sz / 2048.f; }
+        k *= s_boxK;   // a widened light box has smaller texels again
     }
+    if (k != 1.f) { float f; memcpy(&f, &v, 4); f *= k; memcpy(&v, &f, 4); }
     return v;
 }
 static void ReapplyBias(IDirect3DDevice9* d) {
     // the game only sets the bias when its own value changes; when the box (and so the scale) changes, send it again
-    if (o_SetRS) { o_SetRS(d, D3DRS_SLOPESCALEDEPTHBIAS, ScaleBias(s_rawSlope)); o_SetRS(d, D3DRS_DEPTHBIAS, ScaleBias(s_rawConst)); }
+    if (o_SetRS) { o_SetRS(d, D3DRS_SLOPESCALEDEPTHBIAS, ScaleBias(s_rawSlope, true)); o_SetRS(d, D3DRS_DEPTHBIAS, ScaleBias(s_rawConst, false)); }
 }
 static HRESULT WINAPI Hk_SetPSB(IDirect3DDevice9* d, UINT start, const BOOL* b, UINT n) {
     if (b) for (UINT i = 0; i < n && start + i < 16; ++i) s_psB[start + i] = b[i];
