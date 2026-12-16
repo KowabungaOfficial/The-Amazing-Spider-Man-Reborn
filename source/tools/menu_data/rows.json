@@ -1,0 +1,16 @@
+{
+ "rows": [
+  {
+   "label": "ASMReborn_Row_Extra",
+   "options": "ASMReborn_Row_Extra_Options"
+  }
+ ],
+ "bg_scale_z": 1.18,
+ "bg_offset_z": -0.1,
+ "row4_options": "ASMReborn_Row_Brightness_Options",
+ "titles": [
+  "ASMReborn_Video_Title",
+  "ASMReborn_Graphics_Title"
+ ],
+ "settings_raise_z": 0.0
+}

@@ -1,0 +1,664 @@
+{
+ "ASMR_FIELD_OF_VIEW": {
+  "en": "FIELD OF VIEW",
+  "fr": "CHAMP DE VISION",
+  "de": "SICHTFELD",
+  "it": "CAMPO VISIVO",
+  "ru": "ПОЛЕ ЗРЕНИЯ",
+  "es": "CAMPO DE VISIÓN"
+ },
+ "ASMR_FRAME_RATE": {
+  "en": "FRAME RATE",
+  "fr": "IMAGES PAR SECONDE",
+  "de": "BILDRATE",
+  "it": "FREQUENZA FOTOGRAMMI",
+  "ru": "ЧАСТОТА КАДРОВ",
+  "es": "FOTOGRAMAS POR SEGUNDO"
+ },
+ "ASMR_DEFAULT": {
+  "en": "DEFAULT",
+  "fr": "PAR DÉFAUT",
+  "de": "STANDARD",
+  "it": "PREDEFINITO",
+  "ru": "ПО УМОЛЧАНИЮ",
+  "es": "PREDETERMINADO"
+ },
+ "ASMR_AUTO": {
+  "en": "AUTO",
+  "fr": "AUTO",
+  "de": "AUTO",
+  "it": "AUTO",
+  "ru": "АВТО",
+  "es": "AUTO"
+ },
+ "ASMR_UNLIMITED": {
+  "en": "UNLIMITED",
+  "fr": "ILLIMITÉ",
+  "de": "UNBEGRENZT",
+  "it": "ILLIMITATO",
+  "ru": "БЕЗ ОГРАНИЧЕНИЙ",
+  "es": "ILIMITADO"
+ },
+ "ASMR_N_30": {
+  "en": "30"
+ },
+ "ASMR_N_50": {
+  "en": "50"
+ },
+ "ASMR_N_55": {
+  "en": "55"
+ },
+ "ASMR_N_60": {
+  "en": "60"
+ },
+ "ASMR_N_65": {
+  "en": "65"
+ },
+ "ASMR_N_70": {
+  "en": "70"
+ },
+ "ASMR_N_75": {
+  "en": "75"
+ },
+ "ASMR_N_80": {
+  "en": "80"
+ },
+ "ASMR_N_85": {
+  "en": "85"
+ },
+ "ASMR_N_90": {
+  "en": "90"
+ },
+ "ASMR_N_95": {
+  "en": "95"
+ },
+ "ASMR_N_100": {
+  "en": "100"
+ },
+ "ASMR_N_105": {
+  "en": "105"
+ },
+ "ASMR_N_110": {
+  "en": "110"
+ },
+ "ASMR_N_115": {
+  "en": "115"
+ },
+ "ASMR_N_120": {
+  "en": "120"
+ },
+ "ASMR_N_144": {
+  "en": "144"
+ },
+ "ASMR_N_165": {
+  "en": "165"
+ },
+ "ASMR_N_175": {
+  "en": "175"
+ },
+ "ASMR_N_180": {
+  "en": "180"
+ },
+ "ASMR_N_200": {
+  "en": "200"
+ },
+ "ASMR_N_240": {
+  "en": "240"
+ },
+ "ASMR_N_280": {
+  "en": "280"
+ },
+ "ASMR_N_300": {
+  "en": "300"
+ },
+ "ASMR_N_360": {
+  "en": "360"
+ },
+ "ASMR_TAB_VIDEO": {
+  "en": "VIDEO",
+  "fr": "VIDÉO",
+  "de": "VIDEO",
+  "it": "VIDEO",
+  "ru": "ВИДЕО",
+  "es": "VÍDEO"
+ },
+ "ASMR_TAB_GRAPHICS": {
+  "en": "GRAPHICS",
+  "fr": "GRAPHISMES",
+  "de": "GRAFIK",
+  "it": "GRAFICA",
+  "ru": "ГРАФИКА",
+  "es": "GRÁFICOS"
+ },
+ "ASMR_RESOLUTION": {
+  "en": "RESOLUTION",
+  "fr": "RÉSOLUTION",
+  "de": "AUFLÖSUNG",
+  "it": "RISOLUZIONE",
+  "ru": "РАЗРЕШЕНИЕ",
+  "es": "RESOLUCIÓN"
+ },
+ "ASMR_DISPLAY_MODE": {
+  "en": "DISPLAY MODE",
+  "fr": "MODE D'AFFICHAGE",
+  "de": "ANZEIGEMODUS",
+  "it": "MODALITÀ SCHERMO",
+  "ru": "РЕЖИМ ЭКРАНА",
+  "es": "MODO DE PANTALLA"
+ },
+ "ASMR_VSYNC": {
+  "en": "VSYNC",
+  "fr": "SYNCHRO VERTICALE",
+  "de": "VSYNC",
+  "it": "VSYNC",
+  "ru": "ВЕРТ. СИНХРОНИЗАЦИЯ",
+  "es": "VSYNC"
+ },
+ "ASMR_ANTI_ALIASING": {
+  "en": "ANTI-ALIASING",
+  "fr": "ANTICRÉNELAGE",
+  "de": "KANTENGLÄTTUNG",
+  "it": "ANTI-ALIASING",
+  "ru": "СГЛАЖИВАНИЕ",
+  "es": "ANTIALIASING"
+ },
+ "ASMR_TAA_SHARPNESS": {
+  "en": "TAA SHARPNESS",
+  "fr": "NETTETÉ DU TAA",
+  "de": "TAA-SCHÄRFE",
+  "it": "NITIDEZZA TAA",
+  "ru": "РЕЗКОСТЬ TAA",
+  "es": "NITIDEZ DEL TAA"
+ },
+ "ASMR_SHARPENING": {
+  "en": "IMAGE SHARPENING",
+  "fr": "NETTETÉ DE L'IMAGE",
+  "de": "BILDSCHÄRFE",
+  "it": "NITIDEZZA IMMAGINE",
+  "ru": "РЕЗКОСТЬ",
+  "es": "NITIDEZ DE IMAGEN"
+ },
+ "ASMR_MOTION_BLUR": {
+  "en": "MOTION BLUR",
+  "fr": "FLOU DE MOUVEMENT",
+  "de": "BEWEGUNGSUNSCHÄRFE",
+  "it": "SFOCATURA MOVIMENTO",
+  "ru": "РАЗМЫТИЕ ДВИЖЕНИЯ",
+  "es": "DESENFOQUE DE MOVIMIENTO"
+ },
+ "ASMR_DOF": {
+  "en": "DEPTH OF FIELD",
+  "fr": "PROFONDEUR DE CHAMP",
+  "de": "TIEFENSCHÄRFE",
+  "it": "PROFONDITÀ DI CAMPO",
+  "ru": "ГЛУБИНА РЕЗКОСТИ",
+  "es": "PROFUNDIDAD DE CAMPO"
+ },
+ "ASMR_BLOOM": {
+  "en": "BLOOM",
+  "fr": "BLOOM",
+  "de": "BLOOM",
+  "it": "BLOOM",
+  "ru": "СВЕЧЕНИЕ",
+  "es": "BLOOM"
+ },
+ "ASMR_VIGNETTE": {
+  "en": "VIGNETTE",
+  "fr": "VIGNETAGE",
+  "de": "VIGNETTIERUNG",
+  "it": "VIGNETTATURA",
+  "ru": "ВИНЬЕТКА",
+  "es": "VIÑETA"
+ },
+ "ASMR_CHROMA": {
+  "en": "CHROMATIC ABERRATION",
+  "fr": "ABERRATION CHROMATIQUE",
+  "de": "CHROMATISCHE ABERRATION",
+  "it": "ABERRAZIONE CROMATICA",
+  "ru": "ХРОМАТИЧ. АБЕРРАЦИЯ",
+  "es": "ABERRACIÓN CROMÁTICA"
+ },
+ "ASMR_PRESET": {
+  "en": "QUALITY PRESET",
+  "fr": "PRÉRÉGLAGE",
+  "de": "QUALITÄTSSTUFE",
+  "it": "PRESET QUALITÀ",
+  "ru": "ПРЕДУСТАНОВКА",
+  "es": "AJUSTE DE CALIDAD"
+ },
+ "ASMR_TEXTURE_FILTERING": {
+  "en": "TEXTURE FILTERING",
+  "fr": "FILTRAGE DES TEXTURES",
+  "de": "TEXTURFILTERUNG",
+  "it": "FILTRO TEXTURE",
+  "ru": "ФИЛЬТРАЦИЯ ТЕКСТУР",
+  "es": "FILTRADO DE TEXTURAS"
+ },
+ "ASMR_SHADOW_QUALITY": {
+  "en": "SHADOW QUALITY",
+  "fr": "QUALITÉ DES OMBRES",
+  "de": "SCHATTENQUALITÄT",
+  "it": "QUALITÀ OMBRE",
+  "ru": "КАЧЕСТВО ТЕНЕЙ",
+  "es": "CALIDAD DE SOMBRAS"
+ },
+ "ASMR_SHADOW_RES": {
+  "en": "SHADOW RESOLUTION",
+  "fr": "RÉSOLUTION DES OMBRES",
+  "de": "SCHATTENAUFLÖSUNG",
+  "it": "RISOLUZIONE OMBRE",
+  "ru": "РАЗРЕШЕНИЕ ТЕНЕЙ",
+  "es": "RESOLUCIÓN DE SOMBRAS"
+ },
+ "ASMR_AO": {
+  "en": "AMBIENT OCCLUSION",
+  "fr": "OCCLUSION AMBIANTE",
+  "de": "UMGEBUNGSVERDECKUNG",
+  "it": "OCCLUSIONE AMBIENTALE",
+  "ru": "ЗАТЕНЕНИЕ SSAO",
+  "es": "OCLUSIÓN AMBIENTAL"
+ },
+ "ASMR_LIGHT_SHAFTS": {
+  "en": "LIGHT SHAFTS",
+  "fr": "RAYONS LUMINEUX",
+  "de": "LICHTSTRAHLEN",
+  "it": "FASCI DI LUCE",
+  "ru": "СВЕТОВЫЕ ЛУЧИ",
+  "es": "HACES DE LUZ"
+ },
+ "ASMR_GOD_RAYS": {
+  "en": "GOD RAYS",
+  "fr": "RAYONS DIVINS",
+  "de": "GOTTESSTRAHLEN",
+  "it": "RAGGI CREPUSCOLARI",
+  "ru": "ОБЪЕМНЫЙ СВЕТ",
+  "es": "RAYOS DIVINOS"
+ },
+ "ASMR_PARTICLES": {
+  "en": "PARTICLES",
+  "fr": "PARTICULES",
+  "de": "PARTIKEL",
+  "it": "PARTICELLE",
+  "ru": "ЧАСТИЦЫ",
+  "es": "PARTÍCULAS"
+ },
+ "ASMR_DRAW_DISTANCE": {
+  "en": "DRAW DISTANCE",
+  "fr": "DISTANCE D'AFFICHAGE",
+  "de": "SICHTWEITE",
+  "it": "DISTANZA VISIVA",
+  "ru": "ДАЛЬНОСТЬ ПРОРИСОВКИ",
+  "es": "DISTANCIA DE DIBUJADO"
+ },
+ "ASMR_LOD": {
+  "en": "LEVEL OF DETAIL",
+  "fr": "NIVEAU DE DÉTAIL",
+  "de": "DETAILSTUFE",
+  "it": "LIVELLO DI DETTAGLIO",
+  "ru": "УРОВЕНЬ ДЕТАЛИЗАЦИИ",
+  "es": "NIVEL DE DETALLE"
+ },
+ "ASMR_CITY_LIFE": {
+  "en": "CITY LIFE DENSITY",
+  "fr": "DENSITÉ URBAINE",
+  "de": "STADTLEBEN",
+  "it": "DENSITÀ CITTADINA",
+  "ru": "ПЛОТНОСТЬ ГОРОДА",
+  "es": "DENSIDAD URBANA"
+ },
+ "ASMR_HEAT": {
+  "en": "HEAT HAZE",
+  "fr": "DISTORSION THERMIQUE",
+  "de": "HITZEFLIMMERN",
+  "it": "DISTORSIONE TERMICA",
+  "ru": "ТЕПЛОВОЕ МАРЕВО",
+  "es": "CALIMA"
+ },
+ "ASMR_HALO": {
+  "en": "HALO GLOW",
+  "fr": "HALOS LUMINEUX",
+  "de": "LICHTHÖFE",
+  "it": "ALONI LUMINOSI",
+  "ru": "ОРЕОЛЫ",
+  "es": "HALOS DE LUZ"
+ },
+ "ASMR_ON": {
+  "en": "ON",
+  "fr": "OUI",
+  "de": "AN",
+  "it": "SÌ",
+  "ru": "ВКЛ.",
+  "es": "SÍ"
+ },
+ "ASMR_OFF": {
+  "en": "OFF",
+  "fr": "NON",
+  "de": "AUS",
+  "it": "NO",
+  "ru": "ВЫКЛ.",
+  "es": "NO"
+ },
+ "ASMR_VERY_LOW": {
+  "en": "VERY LOW",
+  "fr": "TRÈS BASSE",
+  "de": "SEHR NIEDRIG",
+  "it": "MOLTO BASSA",
+  "ru": "ОЧЕНЬ НИЗКОЕ",
+  "es": "MUY BAJA"
+ },
+ "ASMR_LOW": {
+  "en": "LOW",
+  "fr": "BASSE",
+  "de": "NIEDRIG",
+  "it": "BASSA",
+  "ru": "НИЗКОЕ",
+  "es": "BAJA"
+ },
+ "ASMR_MEDIUM": {
+  "en": "MEDIUM",
+  "fr": "MOYENNE",
+  "de": "MITTEL",
+  "it": "MEDIA",
+  "ru": "СРЕДНЕЕ",
+  "es": "MEDIA"
+ },
+ "ASMR_HIGH": {
+  "en": "HIGH",
+  "fr": "HAUTE",
+  "de": "HOCH",
+  "it": "ALTA",
+  "ru": "ВЫСОКОЕ",
+  "es": "ALTA"
+ },
+ "ASMR_VERY_HIGH": {
+  "en": "VERY HIGH",
+  "fr": "TRÈS HAUTE",
+  "de": "SEHR HOCH",
+  "it": "MOLTO ALTA",
+  "ru": "ОЧЕНЬ ВЫСОКОЕ",
+  "es": "MUY ALTA"
+ },
+ "ASMR_AMAZING": {
+  "en": "AMAZING",
+  "fr": "EXTRAORDINAIRE",
+  "de": "FANTASTISCH",
+  "it": "STUPEFACENTE",
+  "ru": "ПОТРЯСАЮЩЕЕ",
+  "es": "ASOMBROSA"
+ },
+ "ASMR_CUSTOM": {
+  "en": "CUSTOM",
+  "fr": "PERSONNALISÉ",
+  "de": "BENUTZERDEFINIERT",
+  "it": "PERSONALIZZATO",
+  "ru": "СВОЕ",
+  "es": "PERSONALIZADO"
+ },
+ "ASMR_FULLSCREEN": {
+  "en": "FULL SCREEN",
+  "fr": "PLEIN ÉCRAN",
+  "de": "VOLLBILD",
+  "it": "SCHERMO INTERO",
+  "ru": "ПОЛНЫЙ ЭКРАН",
+  "es": "PANTALLA COMPLETA"
+ },
+ "ASMR_BORDERLESS": {
+  "en": "BORDERLESS",
+  "fr": "SANS BORDURE",
+  "de": "RAHMENLOS",
+  "it": "SENZA BORDI",
+  "ru": "БЕЗ РАМКИ",
+  "es": "SIN BORDES"
+ },
+ "ASMR_WINDOWED": {
+  "en": "WINDOWED",
+  "fr": "FENÊTRÉ",
+  "de": "FENSTER",
+  "it": "FINESTRA",
+  "ru": "В ОКНЕ",
+  "es": "VENTANA"
+ },
+ "ASMR_DESKTOP": {
+  "en": "DESKTOP",
+  "fr": "BUREAU",
+  "de": "DESKTOP",
+  "it": "DESKTOP",
+  "ru": "КАК У СИСТЕМЫ",
+  "es": "ESCRITORIO"
+ },
+ "ASMR_FXAA": {
+  "en": "FXAA"
+ },
+ "ASMR_TAA": {
+  "en": "TAA"
+ },
+ "ASMR_NORMAL": {
+  "en": "NORMAL",
+  "fr": "NORMAL",
+  "de": "NORMAL",
+  "it": "NORMALE",
+  "ru": "ОБЫЧНЫЙ",
+  "es": "NORMAL"
+ },
+ "ASMR_ULTRA": {
+  "en": "ULTRA",
+  "fr": "ULTRA",
+  "de": "ULTRA",
+  "it": "ULTRA",
+  "ru": "УЛЬТРА",
+  "es": "ULTRA"
+ },
+ "ASMR_N_1024": {
+  "en": "1024"
+ },
+ "ASMR_N_2048": {
+  "en": "2048"
+ },
+ "ASMR_N_4096": {
+  "en": "4096"
+ },
+ "ASMR_N_8192": {
+  "en": "8192"
+ },
+ "ASMR_X_2": {
+  "en": "2X"
+ },
+ "ASMR_X_4": {
+  "en": "4X"
+ },
+ "ASMR_X_8": {
+  "en": "8X"
+ },
+ "ASMR_X_16": {
+  "en": "16X"
+ },
+ "ASMR_P_0": {
+  "en": "0%"
+ },
+ "ASMR_P_10": {
+  "en": "10%"
+ },
+ "ASMR_P_20": {
+  "en": "20%"
+ },
+ "ASMR_P_30": {
+  "en": "30%"
+ },
+ "ASMR_P_40": {
+  "en": "40%"
+ },
+ "ASMR_P_50": {
+  "en": "50%"
+ },
+ "ASMR_P_60": {
+  "en": "60%"
+ },
+ "ASMR_P_70": {
+  "en": "70%"
+ },
+ "ASMR_P_80": {
+  "en": "80%"
+ },
+ "ASMR_P_90": {
+  "en": "90%"
+ },
+ "ASMR_P_100": {
+  "en": "100%"
+ },
+ "ASMR_R_1280X720": {
+  "en": "1280 X 720"
+ },
+ "ASMR_R_1280X800": {
+  "en": "1280 X 800"
+ },
+ "ASMR_R_1280X1024": {
+  "en": "1280 X 1024"
+ },
+ "ASMR_R_1366X768": {
+  "en": "1366 X 768"
+ },
+ "ASMR_R_1440X900": {
+  "en": "1440 X 900"
+ },
+ "ASMR_R_1600X900": {
+  "en": "1600 X 900"
+ },
+ "ASMR_R_1680X1050": {
+  "en": "1680 X 1050"
+ },
+ "ASMR_R_1920X1080": {
+  "en": "1920 X 1080"
+ },
+ "ASMR_R_1920X1200": {
+  "en": "1920 X 1200"
+ },
+ "ASMR_R_2560X1080": {
+  "en": "2560 X 1080"
+ },
+ "ASMR_R_2560X1440": {
+  "en": "2560 X 1440"
+ },
+ "ASMR_R_2560X1600": {
+  "en": "2560 X 1600"
+ },
+ "ASMR_R_3440X1440": {
+  "en": "3440 X 1440"
+ },
+ "ASMR_R_3840X1600": {
+  "en": "3840 X 1600"
+ },
+ "ASMR_R_3840X2160": {
+  "en": "3840 X 2160"
+ },
+ "ASMR_R_5120X1440": {
+  "en": "5120 X 1440"
+ },
+ "ASMR_R_5120X2160": {
+  "en": "5120 X 2160"
+ },
+ "ASMR_R_7680X2160": {
+  "en": "7680 X 2160"
+ },
+ "ASMR_CUTSCENE_FOV": {
+  "en": "CUTSCENE FOV LOCK",
+  "fr": "FOV FIXE EN CINÉMATIQUE",
+  "de": "SICHTFELD IN SEQUENZEN",
+  "it": "FOV FISSO NEI FILMATI",
+  "ru": "ФИКС. ОБЗОР В РОЛИКАХ",
+  "es": "FOV FIJO EN CINEMÁTICAS"
+ },
+ "ASMR_RENDER_SCALE": {
+  "en": "RENDER SCALE",
+  "fr": "ÉCHELLE DE RENDU",
+  "de": "RENDERSKALIERUNG",
+  "it": "SCALA DI RENDERING",
+  "ru": "МАСШТАБ РЕНДЕРИНГА",
+  "es": "ESCALA DE RENDERIZADO"
+ },
+ "ASMR_P_110": {
+  "en": "110%"
+ },
+ "ASMR_P_120": {
+  "en": "120%"
+ },
+ "ASMR_P_130": {
+  "en": "130%"
+ },
+ "ASMR_P_140": {
+  "en": "140%"
+ },
+ "ASMR_P_150": {
+  "en": "150%"
+ },
+ "ASMR_P_160": {
+  "en": "160%"
+ },
+ "ASMR_P_170": {
+  "en": "170%"
+ },
+ "ASMR_P_180": {
+  "en": "180%"
+ },
+ "ASMR_P_190": {
+  "en": "190%"
+ },
+ "ASMR_P_200": {
+  "en": "200%"
+ },
+ "ASMR_SHADOW_SMOOTHING": {
+  "en": "SHADOW SMOOTHING",
+  "fr": "LISSAGE DES OMBRES",
+  "de": "SCHATTENGLÄTTUNG",
+  "it": "SMUSSATURA OMBRE",
+  "ru": "СГЛАЖИВАНИЕ ТЕНЕЙ",
+  "es": "SUAVIZADO DE SOMBRAS"
+ },
+ "ASMR_TAA_STRENGTH": {
+  "en": "TAA STRENGTH",
+  "fr": "INTENSITÉ DU TAA",
+  "de": "TAA-STÄRKE",
+  "it": "INTENSITÀ TAA",
+  "ru": "СИЛА TAA",
+  "es": "INTENSIDAD DEL TAA"
+ },
+ "ASMR_STRONG": {
+  "en": "STRONG",
+  "fr": "FORT",
+  "de": "STARK",
+  "it": "FORTE",
+  "ru": "СИЛЬНАЯ",
+  "es": "FUERTE"
+ },
+ "ASMR_VERY_STRONG": {
+  "en": "VERY STRONG",
+  "fr": "TRÈS FORT",
+  "de": "SEHR STARK",
+  "it": "MOLTO FORTE",
+  "ru": "ОЧЕНЬ СИЛЬНАЯ",
+  "es": "MUY FUERTE"
+ },
+ "ASMR_SHADOW_DETAIL": {
+  "en": "CHARACTER SHADOWS",
+  "fr": "OMBRES DES PERSONNAGES",
+  "de": "FIGURENSCHATTEN",
+  "it": "OMBRE DEI PERSONAGGI",
+  "ru": "ТЕНИ ПЕРСОНАЖЕЙ",
+  "es": "SOMBRAS DE PERSONAJES"
+ },
+ "ASMR_SHARP": {
+  "en": "SHARP",
+  "fr": "NETTES",
+  "de": "SCHARF",
+  "it": "NITIDE",
+  "ru": "ЧЁТКИЕ",
+  "es": "NÍTIDAS"
+ },
+ "ASMR_ORIGINAL": {
+  "en": "ORIGINAL",
+  "fr": "D'ORIGINE",
+  "de": "ORIGINAL",
+  "it": "ORIGINALI",
+  "ru": "ИСХОДНЫЕ",
+  "es": "ORIGINALES"
+ }
+}

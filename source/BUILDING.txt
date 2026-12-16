@@ -1,0 +1,198 @@
+Building Amazing Spider-Man Reborn
+==================================
+Cross-compiled on Linux with MinGW-w64 (i686-w64-mingw32-g++, C++17).
+
+Dependencies (./get-deps.sh downloads the first three into deps/; build.sh
+also takes IMGUI, MH and SDL from the environment):
+  Dear ImGui 1.91.9b   https://github.com/ocornut/imgui
+  SDL2 2.32.10 (MinGW, static, i686)  https://github.com/libsdl-org/SDL
+  MinHook (6c159f4)    https://github.com/TsudaKageyu/minhook
+  DXVK 3.2.1           https://github.com/doitsujin/dxvk  (d3d9 only, built separately;
+                       the built d3d9.dll is in ASMReborn/dxvk)
+
+Run ./get-deps.sh, then ./build.sh. It writes out/d3d9.dll and out/4GB-Patch.exe.
+
+Design notes
+  Game.exe has Steam DRM. Nothing in the game's memory is changed before its
+  first Direct3DCreate9 call (the DRM's start-up check quits with 0x8000DEAD
+  when it finds hooks earlier). After that:
+    - frame rate: the engine's own "frameTime" mode (application object
+      +0x3EB/+0x3F0), fed with the real frame time from Present
+    - FOV: the two "movss xmm0,[ebx+0x170]" camera reads are patched only while
+      a custom FOV (or TAA) is set; world cameras are told apart from menu/HUD
+      cameras by object flag 0x02000000
+    - TAA: the render view setup copies the perspective projection to the
+      render view (+0x58) at 0x60b5d7; the 8 bytes after it (0x60b5d9) call a
+      stub that adds a Halton(2,3) sub-pixel offset to rows 2 of the world
+      camera's projection. The render view's +0x18 is the camera's world
+      matrix (view = its inverse). The resolve (postfx.cpp) reprojects with
+      the game's INTZ scene depth (found at CreateTexture) and clips the
+      history in YCoCg.
+      Threads: the view setup runs on the game thread, Present on the render
+      thread. The game thread is released when Present returns and sets up the
+      next frame about 1 ms later, while the render thread draws and presents
+      the frame set up before. Each setup goes into an 8-entry ring with its
+      QPC time; at Present the camera used is the newest one set up before the
+      previous Present returned (TaaFrameForPresent). Taking simply the newest
+      one picked the next frame's camera whenever the next setup landed before
+      the resolve. Checked with large test offsets (dbgTaaKeys, F9 modes 4/5,
+      F8 captures): the selected camera matched the picture on every frame.
+      The same test showed that a positive x offset moves the picture left and
+      a positive y offset moves it down, so the shader gets them negated.
+      With TAA on, the final pass blends in the sharpened picture by the TAA
+      sharpness setting instead of applying full sharpening.
+    - debug files: with dbgTaaKeys=1, F8 writes 12 frames of 1024x576 crops
+      (cap_<set>_<frame>_<k>.raw: 3 uint32 w, h, k, then BGRA rows; k 0 shown,
+      1 before TAA, 2 TAA result) and F9 cycles test modes; dbgSpeedProbe=1
+      records speed.bin. Both are deleted at start once their options are off.
+    - shadow resolution: the shadow map size comes from immediates at
+      0x412806/0x412817/0x41281e and 0x5b3ff6/0x5b4007/0x5b400e (1024, 1024,
+      2048, 4096 by shadow quality); a chosen size replaces them before the
+      renderer creates the map
+    - shadow bias (1.07): only the shadow passes set D3DRS_DEPTHBIAS and
+      D3DRS_SLOPESCALEDEPTHBIAS (from per-light values; sun slope -0.5 /
+      const -2.5e-6, other lights -2 / -2.38e-7; they are drawn with back
+      faces). The slope part is per shadow-map texel, so the mod's SetRenderState
+      hook multiplies both by size/2048 when the map (Game.exe 0xa014cc) is
+      larger than 2048 (shadowBiasFix=1). Measured at 8192 in the first chapter
+      with a frozen frame: only character faces, hair and clothes change, and
+      only lighter (self-shadow specks and streaks removed); a further x2 bias
+      changed nothing
+    - shadow layout (1.08, shaders.cpp): each shadowed light (and each sun
+      cascade) has a quarter of the shadow map (slot 0..3 at (0|0.5, 0|0.5)),
+      but draws into quarter x light fraction (light +0x244, rounded to 64 px;
+      Game.exe 0x446d8b, 0x49e5a3, 0x5c421a). Full light boxes are done at the
+      Direct3D level only: while the shadow map is the depth buffer, a square
+      viewport at a quarter's corner smaller than the quarter (and a clear or
+      scissor rectangle of the same box) is widened to the quarter; every
+      shader that reads a box is told the quarter: section scale/offset c65..c68
+      (kf4ShadowMapOffset / kPS_ShadowMapOffset), the screen-space passes'
+      border clamp c144 (kPS_BorderTolerance) and the light scattering's c136.
+      The shadow bias is multiplied by the widening (re-sent when it changes,
+      as the game only sets it when its own value changes). Patching the three
+      fld instructions instead made the game's protection end it at start-up,
+      so Game.exe's code is not touched for this.
+    - lit materials get kf4ShadowParams.x (c69.x) = 0 from the game (struct at
+      the pass +0xec, uploaded by 0x4a6a90), but their shaders space four
+      hardware-PCF taps 1/c69.x apart: three taps land at infinity (atlas edge,
+      read as lit), leaving one 2x2 tap and a quarter of the shadow strength.
+      shadowTapFix=1 fills in the size and scales kf4LightN_AttenuationShadowMap.x
+      (c34, c40, c46, c52) by 0.25 for that draw, so the strength stays the same.
+    - shadow smoothing: per frame an R2-sequence offset of up to
+      shadowAAWidth texels is added to c65..c68 .zw for every shadow-reading
+      draw (restored after the draw); TAA integrates it.
+    - in the first chapter's hallway the lights' boxes were 1024..4096 px at
+      8192; characters receive their shadows from the screen-space mask passes
+      (9-tap bilinear PCF), the lit-material path had its shadow amounts at 0
+    - bloom / depth of field / heat haze: RenderingFlags at 0xa86288+0x94 are
+      read by the post-processing setup every frame (0x54b9f7)
+    - screen shape: the renderer keeps the picture's aspect at 0xa86288+0x8
+      and +0xc, and cameras with aspect -1 use the table at 0xb6c6a0 (entry
+      0). The game fills them from the window it first opens (0.889 seen at
+      3440x1440), which stretched every menu and HUD scene; AspectFix() writes
+      the back buffer's shape there once per frame when they differ
+    - steady frame time: when the measured frame time is within 25% of the
+      frame period, the game is fed the period plus at most 1% of the
+      accumulated difference (patches.cpp, PatchesFrame)
+    - physics: Game.exe 0x56c3d0 steps Havok in fixed 1/60 s steps from an
+      accumulator (strict "acc > step"). Its four reads of the shared 1/60
+      constant 0x869ffc (operands at 0x56c3f2, 0x56c47a, 0x56c4c9, 0x56c4e8)
+      point at the mod's step instead: min(frame time x 0.99999, 1/60)
+    - cutscene FOV lock (cutscene.cpp): GameLogic's CutscenePlayer objects
+      (vtable 0x1047b8c4, events 0x10124210, destructor 0x10121640; state
+      byte in a 12-byte record at +0x10 or [+0x10]+12*[+0x0f], 3 = playing;
+      +0x30 bit 0 = takes the camera) and the camera manager (vtable
+      0x1047cd7c, events 0x101877d0; +0x3d0 the camera in control, +0x3f8 its
+      kind, 2 for the cinematic camera, 0 for gameplay cameras). With
+      dbgCutsceneProbe=1 both are logged
+    - GPU report: dxvk.conf sets d3d9.customVendorId/DeviceId to a GeForce
+      GTX 680. Game.exe has AMD-only paths (DF16/DF24 depth with vendor 1002
+      at 0x45f563, 0x474e55, 0x4a008c; device-id list at 0x5dcdf2) and an
+      NVIDIA-only render state (COPM, 0x43cfd6), which DXVK ignores
+    - draw distance: QualitySettings bits 0x30000 (written by the launcher)
+      have no reader in Game.exe or GameLogic.dll, so the in-game menu does
+      not offer them
+    - cutscene clock (patches.cpp, 1.06): cutscene instances (updates 0x502300
+      and 0x547090) add the step returned by 0x51ac80 (thiscall: float cutscene
+      time, int mode; ret 8) to their time (+0x48). 0x51ac80 reads the track's
+      soundtrack position through 0x5605f0 -> 0x522e90 -> Wwise
+      GetSourcePlayPosition (whole ms, extrapolated), keeps it monotonic at
+      track +0x78 and returns the difference (-1 without a soundtrack, 0 while
+      paused, track +0x94). The rel32 targets of the two calls (0x502363,
+      0x54712d) point to Hk_TrackDelta, which calls the original and returns
+      frame time + 0.03 x (soundtrack - own clock) instead (0.15 beyond 40 ms,
+      catch up beyond 150 ms, wait while the soundtrack is ahead by 150 ms or
+      has not moved for 50 ms). dbgSpeedProbe records it (kind 6)
+    - depth of field (shaders.cpp, 1.06): RENDERINGFLAG_NO_DOF only switches
+      the unused "simple" DOF (bDepthOfField). The bokeh DOF (CoC prepass
+      ps_895ef2cc, bBokeh b11 in the final composite ps_b45b6a72) always runs;
+      with DOF off the composite is drawn with bBokeh FALSE (god rays are
+      multiplied by 1 then). Shaders are recognised by their constant table
+    - render scale (settings.cpp/d3d.cpp/window.cpp, 1.06): the run mode is
+      borderless; the resolution is scaled, the scaled mode is added to the
+      mode list and GetAdapterDisplayMode reports it (the windowed size is
+      clamped to the desktop); ScreenToClient results are scaled for the
+      game's own calls (mouse at 0x4521f9)
+    - loading screens (cutscene.cpp, d3d.cpp, 1.06): GameLogic HUDLoadingScreen
+      (factory 0x1014c700, vtable 0x1047c044, events 0x10150820, destructor
+      0x1014cb40); state byte +0x11 is 2..4 and +0x64 a valid element while
+      it is shown; then the back buffer outside 16:9 is filled black before
+      the mod's effects (dbgLoadProbe logs its fields)
+    - controller keystrokes (input.cpp, 1.06): Game.exe polls
+      XInputGetKeystroke for each connected pad (0x5aa7bc/0x5aa8f3); for a pad
+      the mod synthesises, xinput1_3 hangs in SetupAPI, so keystrokes are made
+      from button edges for those pads
+    - TAA moving-object check (postfx.cpp, 1.06): the scene depth is copied to
+      an R32F target after the resolve; next frame, where neither the 3x3
+      pixels around the depth-tested point's old position nor the bilinear
+      depth there are within 3% (linear) of the depth expected from the camera
+      motion, the history box narrows to 1 sigma and the frame weight rises to
+      0.35. F9 mode 6 (dbgTaaKeys) shows the affected pixels in red
+    - debug options added in 1.06: dbgVirtualPad (keyboard-driven test pad:
+      IJKL d-pad, N A, M B, Y X, H Y, U/O shoulders, T Start, G Back, 1-4 left
+      stick), dbgStallDump (logs where the game thread is when it stops polling
+      the pad for 6 s), dbgShaderDump (ASMReborn\shaders.txt with every
+      shader's constant table and shaders\*.bin; deleted at start when off),
+      dbgLoadProbe, dbgFxKeys (F10 lighting parts off, F11 shadow bias scale and
+      the game's own bias, F7 alpha cut-out, F6 TAA moving-object check, F5
+      shadow filter width, F4 freeze; F8 then writes a 10-frame sweep that
+      alternates the bias fix on and off. F4 freeze stops scenes driven by a
+      soundtrack for good: restart the checkpoint afterwards; Shift+F8 plain
+      capture (6 frames shown / before TAA / TAA); F3 one-frame shadow dump
+      (shadow constants per draw, cascade matrices, shadow viewports); F2
+      shadow smoothing width; Ctrl+F2 shadow fix modes (game's own, taps,
+      taps full strength, taps + full boxes); F12 TAA strength)
+    - XInput/DirectInput/window/file hooks sit in the system DLLs (MinHook);
+      the start-up movies are renamed to *.asmr-off (1.06); the file hook is
+      only a fallback and is removed after a few seconds,
+      because a check inside Game.exe that runs about 90 s after start
+      crashes the game when the file functions are hooked
+
+  Settings menu tabs (VIDEO and GRAPHICS):
+    - data: tools/menu_data/build_patch.py makes ASMReborn/data/Common.asmrpatch
+      from the game's Data/Common.pkz:
+        python3 tools/menu_data/build_patch.py <game>/Data/Common.pkz Common.asmrpatch
+      The engine reads a package's sections up to its streamed resources
+      (sections 0x26, found by absolute offsets), so the change stays inside
+      that first part and keeps its size: five entity objects are added to
+      section 0x4 (a row and an options part copied from
+      HUDSettingMenu_Marker / _Marker_Options, an options part for the
+      brightness row, two titles copied from HUDSettingMenu_Controls_Title),
+      the settings panel is made a row taller, the six "Common" text tables
+      get the new strings (strings.json) and drop console-only ones
+      (remove_strings.json), and the left-over bytes pad the English pool.
+      Only the package blocks holding that part are rewritten. Text ids and
+      bone names use the engine's hash (CRC-32 of the upper-cased name,
+      GameLogic 0x101ce3d0).
+    - pkzpatch.cpp applies it from DllMain (original bytes kept in
+      ASMReborn/backup, restored when the option is off).
+    - nativemenu.cpp: HUDSettingMenu keeps three 0x14-byte tab entries from
+      +0x34 (title +0x44, header text +0x3c, menu +0x40); VIDEO and GRAPHICS
+      use the GAME entry with their own title and header, swapped in by the
+      tab list's "next tab" call (0x10154ce7, patched), the mouse (events
+      0x101550f0) and restored by the closing state (0x10154e30, thiscall,
+      one argument) and on opening (event 0xb1c2860a). The GAME tab
+      (init 0x101684e0, events 0x1016af50, input 0x10169320) shows the page's
+      settings on its rows; part visibility is kGfx+0x128. New entities must
+      be registered with ui+0xFC like the game's own, or their animations
+      stop while the game is paused.
