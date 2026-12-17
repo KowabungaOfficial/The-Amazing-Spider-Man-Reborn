@@ -65,8 +65,8 @@ To uninstall, do the same as on Windows and clear the launch options.
 **On a Steam Deck**
 
 - **The mod's menu:** View + Menu (Back + Start) opens it, so no keyboard is needed.
-- **VIDEO tab:** Resolution 1280x800 and a frame rate of 60 (90 on a Steam Deck OLED). SMAA Low or FXAA costs less than
-  SMAA Ultra, and a Render Scale below 100% gives more frame rate. **GRAPHICS tab:** Shadow Resolution on Automatic rather than 8192.
+- **VIDEO tab:** Resolution 1280x800 and a frame rate of 60 (90 on a Steam Deck OLED). FXAA or anti-aliasing off costs less
+  than the default FXAA Ultra, and a Render Scale below 100% gives more frame rate. **GRAPHICS tab:** Shadow Resolution on Automatic rather than 8192.
 - The Deck's controls reach the game as an Xbox pad, so the prompts are Xbox buttons, which match the Deck's A, B, X
   and Y.
 
@@ -107,7 +107,7 @@ Features
   and stood still for a frame now and then; they now move evenly. The sound engine reports what it has mixed, which
   reaches the speakers about 0.1 s later, so faces ran ahead of their voices: cutscenes are now held 100 ms behind
   the soundtrack, adjustable with the Lip sync setting.
-- **Anti-aliasing:** SMAA (Low, Medium, High, Ultra; Ultra by default), FXAA or FXAA Ultra, drawn after the game's
+- **Anti-aliasing:** FXAA Ultra (the default), SMAA (Low, Medium, High, Ultra) or FXAA, drawn after the game's
   effects and before the HUD, so edges lose their stair-steps while textures, text and icons stay sharp. SMAA Ultra can
   be paired with 2x or 4x supersampling (render scale 140% or 200%). FXAA Ultra is FXAA's full algorithm set stricter
   than its best preset (lower edge threshold, a 16-step search that follows an edge about 43 pixels each way), then

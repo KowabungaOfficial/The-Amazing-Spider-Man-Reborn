@@ -78,7 +78,7 @@ void SettingsLoad() {
     // The game's own anti-aliasing stays on (FXAA high), so the game always draws its FXAA pass, before the HUD;
     // the mod's anti-aliasing setting decides what that pass draws (PostFxGameAa), and changing it needs no restart.
     s.aa = 3;
-    if (s.aaMode < 0 || s.aaMode > 6) s.aaMode = 5;
+    if (s.aaMode < 0 || s.aaMode > 6) s.aaMode = 6;
     g_cfg = s;
     if (!exists) SettingsSave();
 }

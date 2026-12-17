@@ -215,7 +215,7 @@ static int ValueString(const Item& it) {
 }
 static void Defaults(int pg) {
     if (pg == 0) {
-        g_cfg.vsync = 1; g_cfg.fpsCap = 0; g_cfg.fov = 0.f; g_cfg.aaMode = 5; g_cfg.fovLockCutscenes = 1;
+        g_cfg.vsync = 1; g_cfg.fpsCap = 0; g_cfg.fov = 0.f; g_cfg.aaMode = 6; g_cfg.fovLockCutscenes = 1;
         g_cfg.camCenter = 1; g_cfg.camCombatCenter = 1; g_cfg.camStandZoom = 1;
         g_cfg.motionBlur = 1; g_cfg.dof = 1; g_cfg.bloom = 1; g_cfg.vignetteOn = 0; g_cfg.chromaOn = 0;
     } else {

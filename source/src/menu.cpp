@@ -327,8 +327,8 @@ static void TabGraphics() {
     static const int amv[] = {0, 1, 6, 2, 3, 4, 5};
     ComboI("Anti-aliasing", &g_cfg.aaMode, am, amv, 7,
            "Smooths jagged edges where the game does it, before the HUD, so text and icons stay sharp. SMAA follows the "
-           "shape of each edge and keeps textures crisp; SMAA Ultra catches the most clean edges. FXAA Ultra catches more "
-           "faint and long edges than FXAA, then sharpens everything but the edges, so textures stay crisp. Applies at once.");
+           "shape of each edge and keeps textures crisp. FXAA Ultra (the default) catches more faint and long edges than FXAA, "
+           "then sharpens everything but the edges, so textures stay crisp. Applies at once.");
     ImGui::TextDisabled("For supersampling on top, raise Render scale on the Display tab (140%% is about 2x, 200%% is 4x).");
     ImGui::SeparatorText("Quality");
     static const char* pn[] = {"Very Low", "Low", "Medium", "High", "Amazing", "Custom"};

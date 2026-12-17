@@ -12,37 +12,37 @@ game's languages.
 
 NEW IN 1.10
 -----------
-- Anti-aliasing: SMAA in place of TAA (VIDEO tab: ANTI-ALIASING, and the
-  F1 menu, Graphics). TAA is gone, with its sharpness and strength rows,
-  the shadow smoothing that only worked with it and its camera jitter.
-  Choices: OFF, FXAA, SMAA LOW, SMAA MEDIUM, SMAA HIGH, SMAA ULTRA (the
-  new default), and SMAA ULTRA with supersampling: SMAA + SSAA 2X (render
-  scale 140%) and SMAA + SSAA 4X (render scale 200%; the supersampling
-  ones need a restart, the others apply at once). SMAA (Subpixel
-  Morphological Anti-Aliasing, by Jorge Jimenez and others; its reference
-  shaders, MIT license) finds each edge and blends along its shape, so the
-  stair-steps go while textures keep their detail: no blur, no ghosting,
-  no shimmer from a moving camera. It runs where the game meant to smooth
-  edges: after the game's own effects and before the HUD, so text, icons
-  and menus are not touched. (The game has an FXAA pass for that place, but
-  in testing it never drew it; the mod's anti-aliasing goes there instead,
-  and FXAA is the mod's own.) Measured at 7680x4320 in the Oscorp corridor: the
-  door and window edges that show steps with anti-aliasing off are smooth
-  with SMAA Ultra, which also leaves fewer steps than FXAA.
-- FXAA ULTRA, a second, stronger FXAA (VIDEO tab: ANTI-ALIASING, and the
-  F1 menu, Graphics); the FXAA choice is unchanged. It is FXAA's full
-  algorithm (FXAA 3.11 quality) set stricter than FXAA's best preset: it
-  smooths an edge whose contrast is a sixteenth of the local brightness
-  (FXAA's default is a sixth), so faint edges in dark rooms are caught too,
-  and follows each edge about 43 pixels each way (FXAA's best preset:
-  about 26), so long, nearly flat edges like window sills, rooftops and
-  railings lose their steps. Then it sharpens the picture everywhere but on
-  the edges it smoothed (contrast-adaptive sharpening, after AMD's
-  FidelityFX CAS), so textures keep the crispness FXAA's blending takes
-  away. Measured at 7680x4320 in the Oscorp corridor: the long window and
-  door edges that keep their steps with FXAA are smooth, close to SMAA
-  Ultra, and texture detail is as crisp as with FXAA. SMAA ULTRA stays the
-  default.
+- Anti-aliasing: SMAA in place of TAA (VIDEO tab: ANTI-ALIASING, and the F1
+  menu, Graphics). TAA is gone, with its sharpness and strength rows, the
+  shadow smoothing that only worked with it and its camera jitter. Choices:
+  OFF, FXAA, FXAA ULTRA (the new default, below), SMAA LOW, SMAA MEDIUM,
+  SMAA HIGH, SMAA ULTRA, and SMAA ULTRA with supersampling: SMAA + SSAA 2X
+  (render scale 140%) and SMAA + SSAA 4X (render scale 200%; the
+  supersampling ones need a restart, the others apply at once). SMAA
+  (Subpixel Morphological Anti-Aliasing, by Jorge Jimenez and others; its
+  reference shaders, MIT license) finds each edge and blends along its
+  shape, so the stair-steps go while textures keep their detail: no blur, no
+  ghosting, no shimmer from a moving camera. It runs where the game meant to
+  smooth edges: after the game's own effects and before the HUD, so text,
+  icons and menus are not touched. (The game has an FXAA pass for that
+  place, but in testing it never drew it; the mod's anti-aliasing goes there
+  instead, and FXAA is the mod's own.) Measured at 7680x4320 in the Oscorp
+  corridor: the door and window edges that show steps with anti-aliasing off
+  are smooth with SMAA Ultra, which also leaves fewer steps than FXAA.
+- FXAA ULTRA, a second, stronger FXAA and the new default anti-aliasing
+  (VIDEO tab: ANTI-ALIASING, and the F1 menu, Graphics); the FXAA choice is
+  unchanged. It is FXAA's full algorithm (FXAA 3.11 quality) set stricter
+  than FXAA's best preset: it smooths an edge whose contrast is a sixteenth
+  of the local brightness (FXAA's default is a sixth), so faint edges in
+  dark rooms are caught too, and follows each edge about 43 pixels each way
+  (FXAA's best preset: about 26), so long, nearly flat edges like window
+  sills, rooftops and railings lose their steps. Then it sharpens the
+  picture everywhere but on the edges it smoothed (contrast-adaptive
+  sharpening, after AMD's FidelityFX CAS), so textures keep the crispness
+  FXAA's blending takes away. Measured at 7680x4320 in the Oscorp corridor:
+  the long window and door edges that keep their steps with FXAA are smooth,
+  close to SMAA Ultra, and texture detail is as crisp as with FXAA. Settings
+  from an earlier version get FXAA ULTRA.
 - Camera auto-centering (VIDEO tab: CAMERA AUTO-CENTER, and the F1 menu,
   Performance & FOV): on foot the camera turns back behind Spider-Man as
   he runs. SLOW (the new default) turns it at half the game's speed, so it
@@ -420,11 +420,10 @@ Graphics
   - Forced 16x texture filtering (Vulkan)
 
 Anti-aliasing
-  - SMAA (Subpixel Morphological Anti-Aliasing) at SMAA's four quality
-    presets, low to ultra (default), or FXAA, or FXAA Ultra, or none. It is
-    drawn after the
-    game's own effects and before the HUD, so text and icons stay sharp,
-    and changing it applies at once
+  - FXAA Ultra (default), SMAA (Subpixel Morphological Anti-Aliasing) at
+    SMAA's four quality presets, low to ultra, or FXAA, or none. It is drawn
+    after the game's own effects and before the HUD, so text and icons stay
+    sharp, and changing it applies at once
   - With supersampling on top: SMAA + SSAA 2X and 4X set the render scale
     to 140% and 200% (Display); any render scale works with any choice
   - SMAA's shaders and look-up tables are its reference ones
