@@ -421,6 +421,14 @@
  "ASMR_FXAA": {
   "en": "FXAA"
  },
+ "ASMR_FXAA_ULTRA": {
+  "en": "FXAA ULTRA",
+  "fr": "FXAA ULTRA",
+  "de": "FXAA ULTRA",
+  "it": "FXAA ULTRA",
+  "ru": "FXAA УЛЬТРА",
+  "es": "FXAA ULTRA"
+ },
  "ASMR_NORMAL": {
   "en": "NORMAL",
   "fr": "NORMAL",

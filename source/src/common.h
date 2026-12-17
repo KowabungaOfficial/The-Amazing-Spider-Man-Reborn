@@ -54,7 +54,7 @@ struct Settings {
     // game graphics (written to the registry for the engine)
     int preset        = 4;     // 0..4, 5 = custom
     int aa            = 3;     // the game's own anti-aliasing (registry): kept at 3 (FXAA high) so the game draws its FXAA pass
-    int aaMode        = 5;     // what that pass draws: 0 off, 1 the game's FXAA, 2..5 SMAA low / medium / high / ultra
+    int aaMode        = 5;     // what that pass draws: 0 off, 1 FXAA, 2..5 SMAA low / medium / high / ultra, 6 FXAA Ultra
     int aniso         = 16;
     int dof           = 1;
     int motionBlur    = 1;

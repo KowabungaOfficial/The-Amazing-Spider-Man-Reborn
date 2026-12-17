@@ -107,9 +107,12 @@ Features
   and stood still for a frame now and then; they now move evenly. The sound engine reports what it has mixed, which
   reaches the speakers about 0.1 s later, so faces ran ahead of their voices: cutscenes are now held 100 ms behind
   the soundtrack, adjustable with the Lip sync setting.
-- **Anti-aliasing:** SMAA (Low, Medium, High, Ultra; Ultra by default) or FXAA, drawn after the game's effects and
-  before the HUD, so edges lose their stair-steps while textures, text and icons stay sharp. SMAA Ultra can be paired
-  with 2x or 4x supersampling (render scale 140% or 200%). TAA is gone.
+- **Anti-aliasing:** SMAA (Low, Medium, High, Ultra; Ultra by default), FXAA or FXAA Ultra, drawn after the game's
+  effects and before the HUD, so edges lose their stair-steps while textures, text and icons stay sharp. SMAA Ultra can
+  be paired with 2x or 4x supersampling (render scale 140% or 200%). FXAA Ultra is FXAA's full algorithm set stricter
+  than its best preset (lower edge threshold, a 16-step search that follows an edge about 43 pixels each way), then
+  contrast-adaptive sharpening everywhere but on the edges it smoothed, so long, nearly flat edges lose their steps and
+  textures stay crisp. TAA is gone.
 - **Shadows:** shadow resolution up to 8192 for every light's own shadow (the shadow map is twice that each way, as each
   light has a quarter of it). Sharp character shadows: every shadowed light uses its whole part of the shadow map (the
   game used a quarter or half of it for most lights), so shadows cast onto characters have 2 to 4 times the detail. The shadow bias follows the resolution, so
@@ -138,7 +141,7 @@ Settings (main menu or pause menu), or F1 / Back + Start for the mod's own menu.
 
 | Tab | Options |
 | --- | --- |
-| VIDEO | Resolution, aspect ratio, render scale, display mode, VSync, frame rate, field of view, cutscene FOV lock, camera auto-center (Off, Slow, Normal), auto-center in fights, zoom in when standing, lip sync, anti-aliasing (Off, FXAA, SMAA Low to Ultra, SMAA + SSAA 2x or 4x), motion blur, depth of field, bloom, vignette, chromatic aberration |
+| VIDEO | Resolution, aspect ratio, render scale, display mode, VSync, frame rate, field of view, cutscene FOV lock, camera auto-center (Off, Slow, Normal), auto-center in fights, zoom in when standing, lip sync, anti-aliasing (Off, FXAA, FXAA Ultra, SMAA Low to Ultra, SMAA + SSAA 2x or 4x), motion blur, depth of field, bloom, vignette, chromatic aberration |
 | GRAPHICS | Quality preset, texture filtering, shadow quality, shadow resolution, character shadows, ambient occlusion, light shafts, god rays, particles, level of detail, city life density, heat haze, halo glow, lens flare, Web Rush overlay, HUD at screen edges |
 | F1 menu | All of the above, plus post-processing, controller settings and fixes |
 
@@ -166,7 +169,8 @@ Credits
 
 - [DXVK](https://github.com/doitsujin/dxvk) (zlib licence), [Dear ImGui](https://github.com/ocornut/imgui) (MIT),
   [SDL2](https://www.libsdl.org/) (zlib licence), [MinHook](https://github.com/TsudaKageyu/minhook)
-  (BSD 2-clause) and [SMAA](https://github.com/iryoku/smaa) (MIT), and the controller layouts of
+  (BSD 2-clause), [SMAA](https://github.com/iryoku/smaa) (MIT) and the sharpening of
+  [FidelityFX CAS](https://github.com/GPUOpen-Effects/FidelityFX-CAS) (MIT), and the controller layouts of
   [SDL_GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB) (zlib licence). Their licences are in
   `ASMReborn/licenses`.
 - PCGamingWiki, for the list of the game's issues.

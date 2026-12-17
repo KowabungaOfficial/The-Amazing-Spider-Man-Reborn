@@ -148,13 +148,13 @@ static const Item kVideo[] = {
         [] { return (int)lroundf(g_cfg.lipSyncMs / 20.f) * 20; }, [](int v) { g_cfg.lipSyncMs = v; return false; }},
     // Anti-aliasing: what the game's FXAA pass draws, and with SMAA Ultra two supersampling steps (the render
     // scale: 140% is about twice the pixels, 200% four times). Leaving a supersampling step puts the scale back.
-    {"ASMR_ANTI_ALIASING", [](Choice* c) { C(c[0], 0, "ASMR_OFF"); C(c[1], 1, "ASMR_FXAA"); C(c[2], 2, "ASMR_SMAA_LOW"); C(c[3], 3, "ASMR_SMAA_MEDIUM");
-                                           C(c[4], 4, "ASMR_SMAA_HIGH"); C(c[5], 5, "ASMR_SMAA_ULTRA"); C(c[6], 6, "ASMR_SMAA_SSAA_2X");
-                                           C(c[7], 7, "ASMR_SMAA_SSAA_4X"); return 8; },
-        [] { return g_cfg.aaMode == 5 && g_cfg.renderScale == 200 ? 7 : g_cfg.aaMode == 5 && g_cfg.renderScale == 140 ? 6 : g_cfg.aaMode; },
+    {"ASMR_ANTI_ALIASING", [](Choice* c) { C(c[0], 0, "ASMR_OFF"); C(c[1], 1, "ASMR_FXAA"); C(c[2], 6, "ASMR_FXAA_ULTRA"); C(c[3], 2, "ASMR_SMAA_LOW");
+                                           C(c[4], 3, "ASMR_SMAA_MEDIUM"); C(c[5], 4, "ASMR_SMAA_HIGH"); C(c[6], 5, "ASMR_SMAA_ULTRA");
+                                           C(c[7], 102, "ASMR_SMAA_SSAA_2X"); C(c[8], 104, "ASMR_SMAA_SSAA_4X"); return 9; },
+        [] { return g_cfg.aaMode == 5 && g_cfg.renderScale == 200 ? 104 : g_cfg.aaMode == 5 && g_cfg.renderScale == 140 ? 102 : g_cfg.aaMode; },
         [](int v) {
-            int scale = v == 7 ? 200 : v == 6 ? 140 : (g_cfg.renderScale == 140 || g_cfg.renderScale == 200) ? 100 : g_cfg.renderScale;
-            g_cfg.aaMode = v >= 6 ? 5 : v;
+            int scale = v == 104 ? 200 : v == 102 ? 140 : (g_cfg.renderScale == 140 || g_cfg.renderScale == 200) ? 100 : g_cfg.renderScale;
+            g_cfg.aaMode = v >= 100 ? 5 : v;
             bool restart = scale != g_cfg.renderScale;
             g_cfg.renderScale = scale;
             return restart; }},

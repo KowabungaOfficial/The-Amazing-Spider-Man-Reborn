@@ -42,9 +42,18 @@ Design notes
       The back buffer is copied (StretchRect) and the three passes write it
       back. The mod's draws in the middle of the game's frame run with
       g_modDraw set: the device hooks pass calls on and keep no state, and a
-      D3DSBT_ALL state block puts the game's state back. FXAA is the mod's own
-      (FXAA 3.11 quality). F9 (dbgTaaKeys) cycles the choices; Shift+F8
-      captures the frame
+      D3DSBT_ALL state block puts the game's state back. FXAA (aaMode 1) is
+      the mod's own short FXAA, unchanged (its edge test takes the direction
+      along an edge, so it leaves long shallow edges stepped and textures
+      almost untouched). FXAA Ultra (aaMode 6, two passes): FXAA 3.11 quality
+      (threshold max(1/48, 1/16 of the local maximum), subpixel 0.75, 16
+      search steps 1x5 1.5 2x6 4x2 8x2) into the spare full-size target with
+      alpha 1 where it blended along an edge, then CAS (AMD FidelityFX CAS's
+      formula, contrast 0, amount 0.8) everywhere but on and next to those
+      pixels. Tuned on a captured frame with a Python copy of both passes:
+      texture detail (Laplacian variance) 103 against 112 with no
+      anti-aliasing, 100 with FXAA and 59 without the sharpening. F9
+      (dbgTaaKeys) cycles the choices; Shift+F8 captures the frame
     - camera options (1.10, camera.cpp): camera parameter blocks (chunk
       0x1391 v6) are kept in the table at 0xae31a4 (buckets, count, entries
       {data, refs, id, next}; the loader 0x55aac0 stores the block after its

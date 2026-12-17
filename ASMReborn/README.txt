@@ -29,6 +29,20 @@ NEW IN 1.10
   and FXAA is the mod's own.) Measured at 7680x4320 in the Oscorp corridor: the
   door and window edges that show steps with anti-aliasing off are smooth
   with SMAA Ultra, which also leaves fewer steps than FXAA.
+- FXAA ULTRA, a second, stronger FXAA (VIDEO tab: ANTI-ALIASING, and the
+  F1 menu, Graphics); the FXAA choice is unchanged. It is FXAA's full
+  algorithm (FXAA 3.11 quality) set stricter than FXAA's best preset: it
+  smooths an edge whose contrast is a sixteenth of the local brightness
+  (FXAA's default is a sixth), so faint edges in dark rooms are caught too,
+  and follows each edge about 43 pixels each way (FXAA's best preset:
+  about 26), so long, nearly flat edges like window sills, rooftops and
+  railings lose their steps. Then it sharpens the picture everywhere but on
+  the edges it smoothed (contrast-adaptive sharpening, after AMD's
+  FidelityFX CAS), so textures keep the crispness FXAA's blending takes
+  away. Measured at 7680x4320 in the Oscorp corridor: the long window and
+  door edges that keep their steps with FXAA are smooth, close to SMAA
+  Ultra, and texture detail is as crisp as with FXAA. SMAA ULTRA stays the
+  default.
 - Camera auto-centering (VIDEO tab: CAMERA AUTO-CENTER, and the F1 menu,
   Performance & FOV): on foot the camera turns back behind Spider-Man as
   he runs. SLOW (the new default) turns it at half the game's speed, so it
@@ -347,8 +361,9 @@ The game's own Settings menu
       VIDEO     resolution, aspect ratio, render scale, display mode,
                 VSync, frame rate, field of view, cutscene FOV lock,
                 camera auto-center, auto-center in fights, zoom in when
-                standing, lip sync, anti-aliasing (off, FXAA, SMAA low to
-                ultra, SMAA with 2x or 4x supersampling), motion blur,
+                standing, lip sync, anti-aliasing (off, FXAA, FXAA ultra,
+                SMAA low to ultra, SMAA with 2x or 4x supersampling),
+                motion blur,
                 depth of field, bloom, vignette, chromatic aberration
       GRAPHICS  quality preset, texture filtering, shadow quality, shadow
                 resolution, character shadows, ambient occlusion, light
@@ -406,13 +421,19 @@ Graphics
 
 Anti-aliasing
   - SMAA (Subpixel Morphological Anti-Aliasing) at SMAA's four quality
-    presets, low to ultra (default), or FXAA, or none. It is drawn after the
+    presets, low to ultra (default), or FXAA, or FXAA Ultra, or none. It is
+    drawn after the
     game's own effects and before the HUD, so text and icons stay sharp,
     and changing it applies at once
   - With supersampling on top: SMAA + SSAA 2X and 4X set the render scale
     to 140% and 200% (Display); any render scale works with any choice
   - SMAA's shaders and look-up tables are its reference ones
     (https://github.com/iryoku/smaa, MIT license, in licenses\)
+  - FXAA Ultra: FXAA 3.11's quality algorithm with a lower edge threshold
+    (1/16 of the local brightness, at least 1/48) and a 16-step edge search,
+    then contrast-adaptive sharpening (after AMD FidelityFX CAS, MIT
+    license, in licenses\) everywhere but on and next to the edges it
+    blended
 
 Post-processing (instant, with a before/after split view)
   - Looks: Clean, Vivid, Cinematic, Comic Book, Noir, Golden Hour, Night City
@@ -575,4 +596,6 @@ SDL_GameControllerDB (zlib)  https://github.com/mdqinc/SDL_GameControllerDB
 Dear ImGui (MIT license)     https://github.com/ocornut/imgui
 MinHook (BSD 2-clause)       https://github.com/TsudaKageyu/minhook
 SMAA (MIT license)           https://github.com/iryoku/smaa
+FidelityFX CAS (MIT license) https://github.com/GPUOpen-Effects/FidelityFX-CAS
+FXAA (algorithm by Timothy Lottes, NVIDIA; the mod's shaders are its own)
 License texts are in the licenses folder.

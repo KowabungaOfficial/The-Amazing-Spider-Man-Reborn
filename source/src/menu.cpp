@@ -30,8 +30,8 @@ static LRESULT CALLBACK AsmrWndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_MOUSEMOVE) s_lastMouseMsg = GetTickCount();
     if (m == WM_KEYDOWN && w == VK_F8 && g_cfg.dbgTaaKeys && !(l & 0x40000000) && !(GetKeyState(VK_CONTROL) & 0x8000)) PostFxCaptureStart((GetKeyState(VK_SHIFT) & 0x8000) != 0);
     if (m == WM_KEYDOWN && w == VK_F9 && g_cfg.dbgTaaKeys && !(l & 0x40000000) && !(GetKeyState(VK_CONTROL) & 0x8000)) {
-        static const char* names[6] = {"Anti-aliasing off", "FXAA (the game's)", "SMAA Low", "SMAA Medium", "SMAA High", "SMAA Ultra"};
-        g_cfg.aaMode = (g_cfg.aaMode + 1) % 6;      // debug: compare the anti-aliasing choices
+        static const char* names[7] = {"Anti-aliasing off", "FXAA (the game's)", "SMAA Low", "SMAA Medium", "SMAA High", "SMAA Ultra", "FXAA Ultra"};
+        g_cfg.aaMode = (g_cfg.aaMode + 1) % 7;      // debug: compare the anti-aliasing choices
         MenuNote(names[g_cfg.aaMode]);
         Log("Debug anti-aliasing: %s", names[g_cfg.aaMode]);
     }
@@ -323,11 +323,12 @@ static void TabPerformance() {
 
 static void TabGraphics() {
     ImGui::SeparatorText("Anti-aliasing");
-    static const char* am[] = {"Off", "FXAA (the game's)", "SMAA Low", "SMAA Medium", "SMAA High", "SMAA Ultra"};
-    static const int amv[] = {0, 1, 2, 3, 4, 5};
-    ComboI("Anti-aliasing", &g_cfg.aaMode, am, amv, 6,
+    static const char* am[] = {"Off", "FXAA (the game's)", "FXAA Ultra", "SMAA Low", "SMAA Medium", "SMAA High", "SMAA Ultra"};
+    static const int amv[] = {0, 1, 6, 2, 3, 4, 5};
+    ComboI("Anti-aliasing", &g_cfg.aaMode, am, amv, 7,
            "Smooths jagged edges where the game does it, before the HUD, so text and icons stay sharp. SMAA follows the "
-           "shape of each edge and keeps textures crisp, where FXAA blurs a little; Ultra catches the most edges. Applies at once.");
+           "shape of each edge and keeps textures crisp; SMAA Ultra catches the most clean edges. FXAA Ultra catches more "
+           "faint and long edges than FXAA, then sharpens everything but the edges, so textures stay crisp. Applies at once.");
     ImGui::TextDisabled("For supersampling on top, raise Render scale on the Display tab (140%% is about 2x, 200%% is 4x).");
     ImGui::SeparatorText("Quality");
     static const char* pn[] = {"Very Low", "Low", "Medium", "High", "Amazing", "Custom"};

@@ -569,6 +569,97 @@ float4 main(float2 uv : TEXCOORD0) : COLOR {
     return float4(T(fuv), 1);
 }
 )";
+// FXAA Ultra (1.10): the FXAA above stays as it was; this is a second, stronger one, in two passes.
+// 1. FXAA 3.11's quality algorithm with its "overkill" settings and more: an edge is smoothed when its contrast
+//    is a sixteenth of the local brightness (FXAA's default is a sixth, the mod's FXAA an eighth) and above a
+//    floor lower than FXAA's visible limit, so faint edges in dark rooms are caught too; along the edge it
+//    searches 16 steps (1 x5, 1.5, 2 x6, 4 x2, 8 x2: up to 43 pixels each way) where FXAA's best preset takes 12
+//    (26 pixels), so long, nearly flat edges (a window's bottom, a rooftop, a railing) get their full gradient
+//    instead of steps. It writes in alpha whether it blended the pixel along an edge (1) or not (0).
+// 2. Contrast-adaptive sharpening (after AMD FidelityFX CAS, MIT) everywhere but on and next to the pixels FXAA
+//    blended along an edge, so the edges stay smooth while textures get back the crispness FXAA's blending takes
+//    from them (measured on a captured frame: texture detail about as crisp as with the plain FXAA).
+static const char* kFxaaUltraPs = R"(
+sampler2D s0 : register(s0);
+float4 cPix : register(c0);   // 1/w, 1/h, w, h
+float4 cQ : register(c1);     // edge threshold (share of the local maximum), its floor, sub-pixel amount
+float L(float2 uv) { return dot(tex2Dlod(s0, float4(uv, 0, 0)).rgb, float3(0.299, 0.587, 0.114)); }
+float4 main(float2 uv : TEXCOORD0) : COLOR {
+    float2 rp = cPix.xy;
+    float3 rgbM = tex2Dlod(s0, float4(uv, 0, 0)).rgb;
+    float lumaM = dot(rgbM, float3(0.299, 0.587, 0.114));
+    float lumaS = L(uv + float2(0, rp.y)), lumaE = L(uv + float2(rp.x, 0));
+    float lumaN = L(uv + float2(0, -rp.y)), lumaW = L(uv + float2(-rp.x, 0));
+    float rangeMax = max(max(max(lumaS, lumaE), max(lumaN, lumaW)), lumaM);
+    float rangeMin = min(min(min(lumaS, lumaE), min(lumaN, lumaW)), lumaM);
+    float range = rangeMax - rangeMin;
+    if (range < max(cQ.y, rangeMax * cQ.x)) return float4(rgbM, 0.0);
+    float lumaNW = L(uv - rp), lumaSE = L(uv + rp);
+    float lumaNE = L(uv + float2(rp.x, -rp.y)), lumaSW = L(uv + float2(-rp.x, rp.y));
+    float lumaNS = lumaN + lumaS, lumaWE = lumaW + lumaE;
+    float edgeHorz = abs(lumaNW + lumaSW - 2.0 * lumaW) + 2.0 * abs(lumaNS - 2.0 * lumaM) + abs(lumaNE + lumaSE - 2.0 * lumaE);
+    float edgeVert = abs(lumaSW + lumaSE - 2.0 * lumaS) + 2.0 * abs(lumaWE - 2.0 * lumaM) + abs(lumaNW + lumaNE - 2.0 * lumaN);
+    bool horzSpan = edgeHorz >= edgeVert;
+    float subpixB = ((lumaNS + lumaWE) * 2.0 + (lumaNW + lumaSW + lumaNE + lumaSE)) * (1.0 / 12.0) - lumaM;
+    float lengthSign = horzSpan ? rp.y : rp.x;
+    float luma1 = horzSpan ? lumaN : lumaW, luma2 = horzSpan ? lumaS : lumaE;
+    float gradient1 = luma1 - lumaM, gradient2 = luma2 - lumaM;
+    bool pair1 = abs(gradient1) >= abs(gradient2);
+    float gradientScaled = max(abs(gradient1), abs(gradient2)) * 0.25;
+    if (pair1) lengthSign = -lengthSign;
+    float subpixC = saturate(abs(subpixB) / range);
+    float2 posB = uv;
+    float2 offNP = horzSpan ? float2(rp.x, 0) : float2(0, rp.y);
+    if (horzSpan) posB.y += lengthSign * 0.5; else posB.x += lengthSign * 0.5;
+    float lumaHalf = ((pair1 ? luma1 : luma2) + lumaM) * 0.5;   // the average across the edge
+    bool lumaMLTZero = lumaM - lumaHalf < 0.0;
+    float2 posN = posB - offNP, posP = posB + offNP;
+    float lumaEndN = L(posN) - lumaHalf, lumaEndP = L(posP) - lumaHalf;
+    bool doneN = abs(lumaEndN) >= gradientScaled, doneP = abs(lumaEndP) >= gradientScaled;
+    [loop] for (int i = 0; i < 15; ++i) {
+        if (doneN && doneP) break;
+        float q = i < 4 ? 1.0 : (i < 5 ? 1.5 : (i < 11 ? 2.0 : (i < 13 ? 4.0 : 8.0)));
+        if (!doneN) { posN -= offNP * q; lumaEndN = L(posN) - lumaHalf; doneN = abs(lumaEndN) >= gradientScaled; }
+        if (!doneP) { posP += offNP * q; lumaEndP = L(posP) - lumaHalf; doneP = abs(lumaEndP) >= gradientScaled; }
+    }
+    float dstN = horzSpan ? uv.x - posN.x : uv.y - posN.y;
+    float dstP = horzSpan ? posP.x - uv.x : posP.y - uv.y;
+    bool goodSpanN = (lumaEndN < 0.0) != lumaMLTZero, goodSpanP = (lumaEndP < 0.0) != lumaMLTZero;
+    bool directionN = dstN < dstP;
+    float dst = min(dstN, dstP);
+    bool goodSpan = directionN ? goodSpanN : goodSpanP;
+    float pixelOffsetGood = goodSpan ? 0.5 - dst / (dstN + dstP) : 0.0;
+    float subpixF = (-2.0 * subpixC + 3.0) * subpixC * subpixC;
+    float subpixH = subpixF * subpixF * cQ.z;
+    float pixOff = max(pixelOffsetGood, subpixH);
+    float2 posM = uv;
+    if (horzSpan) posM.y += pixOff * lengthSign; else posM.x += pixOff * lengthSign;
+    float3 rgb = tex2Dlod(s0, float4(posM, 0, 0)).rgb;
+    return float4(rgb, pixOff >= 0.01 && pixelOffsetGood >= subpixH ? 1.0 : 0.0);
+}
+)";
+static const char* kCasPs = R"(
+sampler2D s0 : register(s0);
+float4 cPix : register(c0);   // 1/w, 1/h, w, h
+float4 cS : register(c1);     // CAS contrast (0..1), amount (0..1)
+float4 P(float2 uv) { return tex2Dlod(s0, float4(uv, 0, 0)); }
+float4 main(float2 uv : TEXCOORD0) : COLOR {
+    float2 p = cPix.xy;
+    float4 eA = P(uv), bA = P(uv + float2(0, -p.y)), dA = P(uv + float2(-p.x, 0)), fA = P(uv + float2(p.x, 0)), hA = P(uv + float2(0, p.y));
+    float3 a = P(uv - p).rgb, c = P(uv + float2(p.x, -p.y)).rgb, g = P(uv + float2(-p.x, p.y)).rgb, i = P(uv + p).rgb;
+    float3 b = bA.rgb, d = dA.rgb, e = eA.rgb, f = fA.rgb, h = hA.rgb;
+    float edge = max(max(max(bA.a, dA.a), max(fA.a, hA.a)), eA.a);   // an edge FXAA blended, here or next door
+    float3 mn = min(min(min(d, e), min(f, b)), h);
+    float3 mx = max(max(max(d, e), max(f, b)), h);
+    mn += min(mn, min(min(a, c), min(g, i)));
+    mx += max(mx, max(max(a, c), max(g, i)));
+    float3 amp = saturate(min(mn, 2.0 - mx) / max(mx, 0.0001));
+    float3 w = -sqrt(amp) / (8.0 - 3.0 * cS.x);
+    float3 o = saturate(((b + d + f + h) * w + e) / (4.0 * w + 1.0));
+    return float4(lerp(e, o, cS.y * (1.0 - edge)), 1.0);
+}
+)";
+static IDirect3DPixelShader9 *s_smPsFxaaUltra = nullptr, *s_smPsCas = nullptr;
 static IDirect3DPixelShader9* s_smPsFxaa = nullptr;
 static IDirect3DTexture9* s_smColor = nullptr;   // a copy of the picture, when the pass draws onto the picture itself
 bool g_aaDone = false;                            // this frame's picture has been smoothed
@@ -583,7 +674,7 @@ static void SmaaDrop(bool all) {
     for (auto p : m) if (*p) { (*p)->Release(); *p = nullptr; }
     IDirect3DVertexShader9** v[] = {&s_smVsEdge, &s_smVsWeight, &s_smVsBlend, &s_smVsCopy};
     for (auto p : v) if (*p) { (*p)->Release(); *p = nullptr; }
-    IDirect3DPixelShader9** q[] = {&s_smPsEdge, &s_smPsWeight[0], &s_smPsWeight[1], &s_smPsBlend, &s_smPsCopy, &s_smPsFxaa};
+    IDirect3DPixelShader9** q[] = {&s_smPsEdge, &s_smPsWeight[0], &s_smPsWeight[1], &s_smPsBlend, &s_smPsCopy, &s_smPsFxaa, &s_smPsFxaaUltra, &s_smPsCas};
     for (auto p : q) if (*p) { (*p)->Release(); *p = nullptr; }
 }
 static bool SmaaVS(IDirect3DDevice9* dev, const std::string& src, IDirect3DVertexShader9** out) {
@@ -607,6 +698,7 @@ static bool SmaaPS(IDirect3DDevice9* dev, const std::string& src, IDirect3DPixel
 static bool SmaaShaders(IDirect3DDevice9* dev, int mode) {
     if (mode == 0) return SmaaVS(dev, kSmaaVsCopy, &s_smVsCopy) && SmaaPS(dev, kSmaaPsCopy, &s_smPsCopy);
     if (mode == 1) return SmaaVS(dev, kSmaaVsCopy, &s_smVsCopy) && SmaaPS(dev, kFxaaPs, &s_smPsFxaa);
+    if (mode == 6) return SmaaVS(dev, kSmaaVsCopy, &s_smVsCopy) && SmaaPS(dev, kFxaaUltraPs, &s_smPsFxaaUltra) && SmaaPS(dev, kCasPs, &s_smPsCas);
     int full = kSmaa[mode - 2].full;
     if (s_smVsEdge && s_smPsWeight[full]) return true;
     DWORD t0 = GetTickCount();
@@ -673,7 +765,7 @@ static bool AaRun(IDirect3DDevice9* dev, IDirect3DTexture9* src, IDirect3DSurfac
     if (FAILED(rt->GetDesc(&rd)) || rd.MultiSampleType != D3DMULTISAMPLE_NONE) return false;
     UINT w = rd.Width, h = rd.Height;
     if (!SmaaShaders(dev, mode)) { s_smFailed = true; Log("Anti-aliasing: shaders failed (%s)", g_pfxError.c_str()); return false; }
-    if (mode >= 2 && (!SmaaLookups(dev) || !SmaaTargets(dev, w, h))) {
+    if (mode >= 2 && ((mode <= 5 && !SmaaLookups(dev)) || !SmaaTargets(dev, w, h))) {
         static int n = 0; if (n < 5) { ++n; Log("Anti-aliasing: no room for SMAA's textures at %ux%u", w, h); }
         return false;
     }
@@ -692,7 +784,27 @@ static bool AaRun(IDirect3DDevice9* dev, IDirect3DTexture9* src, IDirect3DSurfac
     dev->SetFVF(D3DFVF_XYZ | D3DFVF_TEX1);
     for (DWORD st = 0; st < 3; ++st) dev->SetTexture(st, nullptr);
     float half[4] = {-1.f / w, 1.f / h, 0, 0}, rtm[4] = {1.f / w, 1.f / h, (float)w, (float)h};
-    if (mode <= 1) {                                     // a copy, or FXAA: one pass
+    if (mode == 6) {                                     // FXAA Ultra: FXAA into the spare target, then sharpening
+        float q[4] = {1.f / 16.f, 1.f / 48.f, 0.75f, 0.f}, cs[4] = {0.f, 0.8f, 0.f, 0.f};
+        IDirect3DSurface9* se = nullptr;
+        s_smEdges->GetSurfaceLevel(0, &se);
+        dev->SetVertexShader(s_smVsCopy);
+        dev->SetVertexShaderConstantF(0, half, 1);
+        dev->SetPixelShaderConstantF(0, rtm, 1);
+        dev->SetRenderTarget(0, se);
+        dev->SetRenderState(D3DRS_SRGBWRITEENABLE, srgbRead);   // the spare keeps the picture's own encoding
+        dev->SetPixelShader(s_smPsFxaaUltra);
+        dev->SetPixelShaderConstantF(1, q, 1);
+        dev->SetTexture(0, src); SmaaSampler(dev, 0, true, srgbRead);
+        SmaaQuad(dev);
+        dev->SetRenderTarget(0, rt);
+        dev->SetRenderState(D3DRS_SRGBWRITEENABLE, srgbWrite);
+        dev->SetPixelShader(s_smPsCas);
+        dev->SetPixelShaderConstantF(1, cs, 1);
+        dev->SetTexture(0, s_smEdges); SmaaSampler(dev, 0, false, srgbRead);
+        SmaaQuad(dev);
+        se->Release();
+    } else if (mode <= 1) {                              // a copy, or FXAA: one pass
         dev->SetRenderTarget(0, rt);
         dev->SetRenderState(D3DRS_SRGBWRITEENABLE, srgbWrite);
         dev->SetVertexShader(s_smVsCopy); dev->SetPixelShader(mode ? s_smPsFxaa : s_smPsCopy);
@@ -742,13 +854,13 @@ static bool AaRun(IDirect3DDevice9* dev, IDirect3DTexture9* src, IDirect3DSurfac
     g_modDraw = false;
     return true;
 }
-static const char* AaName(int mode) { return mode == 0 ? "off" : mode == 1 ? "FXAA" : kSmaa[mode - 2].name; }
+static const char* AaName(int mode) { return mode == 0 ? "off" : mode == 1 ? "FXAA" : mode == 6 ? "FXAA Ultra" : kSmaa[mode - 2].name; }
 static void AaDevice(IDirect3DDevice9* dev) {
     if (s_smDev == dev) return;
     if (s_smDev) {           // a new device: what belonged to the old one is gone with it
         s_smEdges = s_smWeights = s_smColor = s_areaTex = s_searchTex = nullptr; s_smState = nullptr; s_smW = s_smH = 0;
         s_smVsEdge = s_smVsWeight = s_smVsBlend = s_smVsCopy = nullptr;
-        s_smPsEdge = s_smPsWeight[0] = s_smPsWeight[1] = s_smPsBlend = s_smPsCopy = s_smPsFxaa = nullptr;
+        s_smPsEdge = s_smPsWeight[0] = s_smPsWeight[1] = s_smPsBlend = s_smPsCopy = s_smPsFxaa = s_smPsFxaaUltra = s_smPsCas = nullptr;
     }
     s_smDev = dev;
 }
@@ -757,7 +869,7 @@ static void AaDevice(IDirect3DDevice9* dev) {
 // into its target, read and written the way the game's pass would. FXAA: the game's own pass.
 bool PostFxGameAa(IDirect3DDevice9* dev) {
     int mode = g_cfg.aaMode;
-    if (mode == 1 || mode < 0 || mode > 5 || s_smFailed) return false;
+    if (mode == 1 || mode < 0 || mode > 6 || s_smFailed) return false;
     AaDevice(dev);
     IDirect3DBaseTexture9* bt = nullptr;
     IDirect3DTexture9* src = nullptr;
@@ -787,7 +899,7 @@ bool PostFxGameAa(IDirect3DDevice9* dev) {
 static void AaOnBackBuffer(IDirect3DDevice9* dev, IDirect3DSurface9* rt, const char* where) {
     int mode = g_cfg.aaMode;
     g_aaDone = true;
-    if (mode <= 0 || mode > 5 || s_smFailed) return;
+    if (mode <= 0 || mode > 6 || s_smFailed) return;
     AaDevice(dev);
     D3DSURFACE_DESC rd;
     if (FAILED(rt->GetDesc(&rd)) || rd.MultiSampleType != D3DMULTISAMPLE_NONE) return;
