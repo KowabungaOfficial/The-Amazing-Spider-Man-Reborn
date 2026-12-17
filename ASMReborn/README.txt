@@ -1,4 +1,4 @@
-Amazing Spider-Man Reborn 1.10
+Amazing Spider-Man Reborn 1.11
 ==============================
 
 Modern PC fixes and options for The Amazing Spider-Man (2012, Beenox).
@@ -6,8 +6,48 @@ Modern PC fixes and options for The Amazing Spider-Man (2012, Beenox).
 All settings are in the game: press F1, or Back + Start on a controller
 (Share + Options on PlayStation). The menu works with a controller,
 keyboard or mouse. The video and graphics settings are also in the game's
-own Settings menu, in two new tabs (VIDEO and GRAPHICS), in all six of the
-game's languages.
+own Settings menu, in new tabs (VIDEO, GRAPHICS and CONTROLLER), in all six
+of the game's languages.
+
+
+NEW IN 1.11
+-----------
+- Button prompts that match your controller. With a DualShock 4, DualSense
+  or other PlayStation pad the prompts show Cross, Circle, Square,
+  Triangle, L1/R1, L2/R2, the touchpad and Options; with a Switch Pro
+  Controller or Joy-Cons, B, A, Y, X, L/R, ZL/ZR, - and +. They change the
+  moment a pad is plugged in or a button is pressed on another one: in
+  the menus, on the loading screens and in play. The pictures are drawn
+  into the game's own fonts (Game.exe and the game's texts are not
+  changed). With Swap A and B the two pictures swap too.
+- CONTROLLER, a new tab in the game's Settings menu (below GRAPHICS): give
+  any of nine buttons another job. Its rows are JUMP, ATTACK, WEB-SHOOT /
+  WEB-GRAB, DODGE / INTERACT, WEB-SWING, WEB-RUSH, WEB-RETREAT, PHOTO MODE
+  and CELL PHONE, each showing the button that does it now, in your pad's
+  style. Left / right (or a click on the arrows) goes through A, B, X, Y,
+  LB, RB, LT, RT and Back. The button you choose gives its old job to the
+  button the row had, so every job keeps a button; going on through the
+  list puts the buttons passed on the way back where they were. Default
+  (Y, or F) puts every button back on its own job.
+    - The new layout counts everywhere, menus included: the button with
+      JUMP's job also selects in menus, the one with WEB-SHOOT's job goes
+      back.
+    - The button prompts follow it: a prompt for Jump shows the button that
+      jumps now.
+    - A trigger given a button's job counts as pressed past about a tenth
+      of its travel; a button given a trigger's job presses it fully.
+    - Start, the D-pad and the stick clicks keep their jobs.
+    - Saved in ASMReborn.ini ([Controller] mapA to mapBack: for each of
+      the game's buttons the pad's button that does its job, 0 A, 1 B, 2 X,
+      3 Y, 4 LB, 5 RB, 6 LT, 7 RT, 8 Back).
+- Keyboard and mouse keys are changed in the game itself: Settings >
+  CONTROLS > CONTROLS SCHEME, then Q / E (or LB / RB) for the
+  KEYBOARD/MOUSE page. Enter on an action, then press the new key or mouse
+  button; F puts every key back. Checked for 1.11: with Jump moved from
+  Space to Z, Z jumps and Space does not. The mod's F1 menu (Controller
+  tab) now says where both are.
+- The Settings menu's tab titles sit a little closer together, so the
+  sixth one fits above the bottom of the main menu's frame.
 
 
 NEW IN 1.10
@@ -362,8 +402,8 @@ starts normally:
 Both can be turned off in the mod's menu (Fixes tab).
 
 UNINSTALL
-  1. In the mod's menu, Fixes tab, turn off "VIDEO and GRAPHICS tabs in the
-     game's Settings menu", quit, and start the game once: Common.pkz and
+  1. In the mod's menu, Fixes tab, turn off "VIDEO, GRAPHICS and CONTROLLER
+     tabs in the game's Settings menu", quit, and start the game once: Common.pkz and
      BaseGameplay.pkz are put back exactly as they were. (Or set nativeRows=0 in ASMReborn\ASMReborn.ini
      and start once.)
   2. Delete d3d9.dll and the ASMReborn folder.
@@ -439,7 +479,7 @@ Frame rate and camera
     so lip sync is kept as the game intended
 
 The game's own Settings menu
-  - Settings has two new tabs below CONTROLS, in the game's own style:
+  - Settings has three new tabs below CONTROLS, in the game's own style:
       VIDEO     resolution, aspect ratio, render scale, display mode,
                 VSync, frame rate, field of view, cutscene FOV lock,
                 camera auto-center, auto-center in fights, zoom in when
@@ -452,6 +492,9 @@ The game's own Settings menu
                 shafts, god rays, particles, level of detail, city life
                 density, heat haze, halo glow, lens flare, Web Rush
                 overlay, HUD at screen edges
+      CONTROLLER  the button for each of JUMP, ATTACK, WEB-SHOOT /
+                WEB-GRAB, DODGE / INTERACT, WEB-SWING, WEB-RUSH,
+                WEB-RETREAT, PHOTO MODE and CELL PHONE (1.11)
     Each tab shows six rows at a time and scrolls. They work like the game's
     own tabs with a controller, the keyboard and the mouse, in the main menu
     and the pause menu, in English, French, German, Italian, Spanish and
@@ -541,13 +584,15 @@ Post-processing (instant, with a before/after split view)
 
 Controller
   - Xbox controllers as before, plus DualShock 4, DualSense, Switch Pro and
-    most other pads (button prompts stay in the Xbox style). Layouts for
+    most other pads, with button prompts in the pad's own style (1.11). Layouts for
     other pads come from ASMReborn\gamecontrollerdb.txt (SDL_GameControllerDB);
     a pad in no list gets the usual DirectInput layout
   - Camera speed per axis, response curve, deadzones, invert X/Y,
     vibration strength, Nintendo-style A/B swap
+  - Any of nine buttons can do another one's job: Settings, CONTROLLER tab
+    (1.11)
   - Works without the old DirectX runtime's xinput1_3.dll
-  - The game's Settings menu, VIDEO and GRAPHICS tabs included, works with
+  - The game's Settings menu, the mod's tabs included, works with
     a controller: D-pad or left stick up/down to move, left/right to change,
     A to enter a tab, B to go back. Holding a direction repeats (the game
     itself moved one step per press)
@@ -634,8 +679,8 @@ NOTES
   are copies of its IN-WORLD MARKERS row; they and their words go into
   Data\Common.pkz without moving any of the package's other data (the room
   for the words comes from text only the console versions show, such as
-  PlayStation Eye calibration and Xbox 360 storage messages). In
-  GameLogic.dll, VIDEO and GRAPHICS are pages shown on the GAME tab's
+  PlayStation Eye calibration, Xbox 360 storage and Wii memory messages).
+  In GameLogic.dll, VIDEO, GRAPHICS and CONTROLLER are pages shown on the GAME tab's
   panel: tab switching, the rows' text, selection, highlight, left/right,
   mouse and scrolling are extended for them.
 - Memory: at 4K with every setting at its highest and 8192 shadows the
@@ -653,7 +698,12 @@ NOT YET DONE
   screen's edges (tutorial boxes, button prompts, the phone). A piece whose
   text is drawn before its box can stay in the middle while its box moves;
   HUD AT SCREEN EDGES off puts the whole HUD back in the middle.
-- Button prompts stay in the Xbox style with PlayStation and Nintendo pads.
+- Button prompts and the CONTROLLER tab were tested with the mod's test
+  pads (a DualSense, a Switch Pro and an Xbox-style pad made in SDL, the
+  library the mod reads pads with), not with real PlayStation or Nintendo
+  pads. The GAME PAD page of CONTROLS SCHEME is a picture of an Xbox pad
+  with the game's own layout: it does not follow the pad or the CONTROLLER
+  tab.
 - Camera: AUTO-CENTER IN FIGHTS off was only tried outside fights (the same
   setting turned off on foot stops the camera turning, as measured); in a
   fight it was not tried. The camera options cover the on-foot cameras

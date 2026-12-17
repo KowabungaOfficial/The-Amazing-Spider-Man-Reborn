@@ -31,9 +31,11 @@ static const Field kFields[] = {
     FF("Controller", stickCurve), FF("Controller", camSensX), FF("Controller", camSensY),
     FI("Controller", invertX), FI("Controller", invertY), FF("Controller", vibration),
     FI("Controller", swapAB), FI("Controller", menuCombo),
+    FI("Controller", mapA), FI("Controller", mapB), FI("Controller", mapX), FI("Controller", mapY), FI("Controller", mapLB),
+    FI("Controller", mapRB), FI("Controller", mapLT), FI("Controller", mapRT), FI("Controller", mapBack),
     FI("Fixes", skipIntros), FI("Fixes", skipLauncher), FI("Fixes", autoLaa), FI("Fixes", nativeRows), FI("Fixes", modeFilter), FI("Fixes", cpuThreads), FI("Fixes", dxvkHud),
     FI("Fixes", dxvkAniso), FI("Fixes", gpuNvidia), FF("Fixes", lodBias), FI("Fixes", frameLatency), FI("Fixes", firstRunDone),
-    FI("Debug", dbgNoInput), FI("Debug", dbgNoWindow), FI("Debug", dbgNoMisc), FI("Debug", dbgNoPatches), FI("Debug", dbgNoDiag), FI("Debug", dbgPassthrough), FI("Debug", dbgNoXinput), FI("Debug", dbgXinputDelay), FI("Debug", dbgNoFovWatch), FI("Debug", dbgNoVeh), FI("Debug", dbgNoDiagHooks), FI("Debug", dbgFovAll), FI("Debug", dbgFovMode), FI("Debug", dbgFovWatch), FI("Debug", dbgSpeedProbe), FI("Debug", dbgGfxProbe), FI("Debug", dbgCutsceneProbe), FI("Debug", dbgTaaKeys), FI("Debug", dbgVirtualPad), FI("Debug", dbgStallDump), FI("Debug", dbgShaderDump), FI("Debug", dbgLoadProbe), FI("Debug", dbgFxKeys), FI("Debug", dbgSaveProbe),
+    FI("Debug", dbgNoInput), FI("Debug", dbgNoWindow), FI("Debug", dbgNoMisc), FI("Debug", dbgNoPatches), FI("Debug", dbgNoDiag), FI("Debug", dbgPassthrough), FI("Debug", dbgNoXinput), FI("Debug", dbgXinputDelay), FI("Debug", dbgNoFovWatch), FI("Debug", dbgNoVeh), FI("Debug", dbgNoDiagHooks), FI("Debug", dbgFovAll), FI("Debug", dbgFovMode), FI("Debug", dbgFovWatch), FI("Debug", dbgSpeedProbe), FI("Debug", dbgGfxProbe), FI("Debug", dbgCutsceneProbe), FI("Debug", dbgTaaKeys), FI("Debug", dbgVirtualPad), FI("Debug", dbgStallDump), FI("Debug", dbgShaderDump), FI("Debug", dbgLoadProbe), FI("Debug", dbgFxKeys), FI("Debug", dbgSaveProbe), FI("Debug", dbgPadTest), FI("Debug", dbgPadStyle),
 };
 
 static std::wstring IniPath() { return g_modDir + L"ASMReborn.ini"; }

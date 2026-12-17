@@ -16,7 +16,7 @@
 #include <vector>
 
 #define ASMR_NAME    "Amazing Spider-Man Reborn"
-#define ASMR_VERSION "1.10"
+#define ASMR_VERSION "1.11"
 
 // ---------------------------------------------------------------- logging
 void Log(const char* fmt, ...);
@@ -122,6 +122,9 @@ struct Settings {
     float vibration   = 1.0f;
     int   swapAB      = 0;
     int   menuCombo   = 1;     // 1 = Back+Start, 2 = L3+R3, 0 = keyboard only
+    // the controller's buttons (Settings > CONTROLLER): for each of the game's buttons, the pad's button that does
+    // its job (0 A, 1 B, 2 X, 3 Y, 4 LB, 5 RB, 6 LT, 7 RT, 8 Back, by place on the pad; Xbox layout)
+    int   mapA = 0, mapB = 1, mapX = 2, mapY = 3, mapLB = 4, mapRB = 5, mapLT = 6, mapRT = 7, mapBack = 8;
     // fixes / advanced
     int   skipIntros  = 1;
     int   skipLauncher = 1;
@@ -142,7 +145,8 @@ struct Settings {
     int   aspectFix    = 1;    // give the game the picture's real shape (ultrawide and other shapes)
     int   firstRunDone = 0;
     // debugging switches ([Debug] in the ini)
-    int   dbgNoInput = 0, dbgNoWindow = 0, dbgNoMisc = 0, dbgNoPatches = 0, dbgNoDiag = 0, dbgPassthrough = 0, dbgNoXinput = 0, dbgXinputDelay = 0, dbgNoFovWatch = 0, dbgNoVeh = 0, dbgNoDiagHooks = 0, dbgFovAll = 0, dbgFovMode = 0, dbgFovWatch = 0, dbgSpeedProbe = 0, dbgGfxProbe = 0, dbgCutsceneProbe = 0, dbgTaaKeys = 0, dbgVirtualPad = 0, dbgStallDump = 0, dbgShaderDump = 0, dbgLoadProbe = 0, dbgFxKeys = 0, dbgSaveProbe = 0;
+    int   dbgNoInput = 0, dbgNoWindow = 0, dbgNoMisc = 0, dbgNoPatches = 0, dbgNoDiag = 0, dbgPassthrough = 0, dbgNoXinput = 0, dbgXinputDelay = 0, dbgNoFovWatch = 0, dbgNoVeh = 0, dbgNoDiagHooks = 0, dbgFovAll = 0, dbgFovMode = 0, dbgFovWatch = 0, dbgSpeedProbe = 0, dbgGfxProbe = 0, dbgCutsceneProbe = 0, dbgTaaKeys = 0, dbgVirtualPad = 0, dbgStallDump = 0, dbgShaderDump = 0, dbgLoadProbe = 0, dbgFxKeys = 0, dbgSaveProbe = 0, dbgPadTest = 0;
+    int   dbgPadStyle = 0;         // button pictures forced: 1 Xbox, 2 PlayStation, 3 Nintendo; 0 the pad in use
 };
 
 extern Settings g_cfg;
@@ -179,6 +183,22 @@ void NativeMenuInstall(HMODULE gameLogic);
 void CutsceneInstall(HMODULE gameLogic);
 void SavesInstall(HMODULE gameLogic);
 void PauseMenuInstall(HMODULE gameLogic);
+extern volatile LONG g_padStyle;    // buttons of the pad the game reads: 0 Xbox, 1 PlayStation, 2 Nintendo
+void ButtonsLoad();
+bool ButtonsCandidate(IDirect3DTexture9* t);
+void ButtonsFilled(IDirect3DTexture9* t, const void* bits, INT pitch);
+void ButtonsTextureCreated(void* t);
+IDirect3DBaseTexture9* ButtonsSwap(IDirect3DDevice9* d, IDirect3DBaseTexture9* t);
+// Controller buttons (input.cpp): the nine buttons that can be given other jobs, in the order A, B, X, Y, LB, RB, LT,
+// RT, Back. PadMap(out): for each of the game's buttons, the pad's button that does its job now (Swap A and B
+// included). PadMapSet(game, pad): gives the game's button to that pad button (the button that had it takes
+// the old one; see PadMapCommit). PadMapReset(): each button its own job.
+enum { PAD_MAPPED = 9 };
+void PadMap(int out[PAD_MAPPED]);
+uint64_t PadMapKey();
+void PadMapSet(int game, int pad);
+void PadMapReset();
+void PadMapCommit();
 void SavesLogicTick();
 void CutsceneFrame();
 bool CutsceneActive();

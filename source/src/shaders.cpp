@@ -590,6 +590,7 @@ static void FinishPending(void* key) {
     if (it != s_pendLock.end()) { p = it->second; s_pendLock.erase(it); }
     LeaveCriticalSection(&s_texCs);
     if (!p.tex || !p.bits) return;
+    if (ButtonsCandidate(p.tex)) { ButtonsFilled(p.tex, p.bits, p.pitch); return; }   // the fonts' button pictures
     D3DSURFACE_DESC d;
     if (!HashCandidate(p.tex, &d)) return;
     uint32_t h = HashBits(d, p.tex->GetLevelCount(), p.bits, p.pitch);
@@ -598,7 +599,7 @@ static void FinishPending(void* key) {
 static HRESULT WINAPI Hk_TexLock(IDirect3DTexture9* t, UINT lv, D3DLOCKED_RECT* r, const RECT* rc, DWORD f) {
     HRESULT hr = o_TexLock(t, lv, r, rc, f);
     D3DSURFACE_DESC d;
-    if (SUCCEEDED(hr) && lv == 0 && !rc && r && !(f & D3DLOCK_READONLY) && HashCandidate(t, &d)) NotePending(t, t, r);
+    if (SUCCEEDED(hr) && lv == 0 && !rc && r && !(f & D3DLOCK_READONLY) && (HashCandidate(t, &d) || ButtonsCandidate(t))) NotePending(t, t, r);
     return hr;
 }
 static HRESULT WINAPI Hk_TexUnlock(IDirect3DTexture9* t, UINT lv) {
@@ -613,7 +614,8 @@ static HRESULT WINAPI Hk_SurfLock(IDirect3DSurface9* s, D3DLOCKED_RECT* r, const
         if (SUCCEEDED(s->GetContainer(kIID_Tex9, (void**)&t)) && t) {
             D3DSURFACE_DESC d, sd;
             IDirect3DSurface9* top = nullptr;
-            if (HashCandidate(t, &d) && SUCCEEDED(s->GetDesc(&sd)) && sd.Width == d.Width && sd.Height == d.Height) NotePending(s, t, r);
+            bool font = ButtonsCandidate(t) && SUCCEEDED(t->GetLevelDesc(0, &d));   // a font: d is its top level
+            if ((font || HashCandidate(t, &d)) && SUCCEEDED(s->GetDesc(&sd)) && sd.Width == d.Width && sd.Height == d.Height) NotePending(s, t, r);
             (void)top;
             t->Release();
         }
@@ -882,6 +884,7 @@ static HRESULT WINAPI Hk_SetVS(IDirect3DDevice9* d, IDirect3DVertexShader9* vs) 
 }
 static HRESULT WINAPI Hk_SetTex(IDirect3DDevice9* d, DWORD stage, IDirect3DBaseTexture9* t) {
     if (g_modDraw) return o_SetTex(d, stage, t);
+    t = ButtonsSwap(d, t);   // the font with the pad's buttons
     if (stage == 0) s_tex0 = t;
     if (stage < 4) s_texS[stage] = t;
     return o_SetTex(d, stage, t);
@@ -1481,6 +1484,7 @@ void ShadersInstall(IDirect3DDevice9* dev) {
     once = true;
     InitializeCriticalSection(&s_cs);
     InitializeCriticalSection(&s_texCs);
+    ButtonsLoad();
     TexHooksInstall(dev);
     void* p;
     if ((p = VtableHook(dev, 106, (void*)&Hk_CreatePS))) o_CreatePS = (CreatePS_t)p;

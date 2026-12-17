@@ -1,11 +1,14 @@
-# Builds ASMReborn's Common.pkz patch: the Settings screen's VIDEO and GRAPHICS tabs (titles, rows, words).
+# Builds ASMReborn's Common.pkz patch: the Settings screen's VIDEO, GRAPHICS and CONTROLLER tabs (titles, rows,
+# words).
 #
 # The engine reads a package's sections from the start up to its streamed resources (sections 0x26), which
 # are found by absolute offsets. So everything is done inside that first part without changing its size:
 #  - text (section 0x12): each language's "Common" table gets the new strings; room comes from text that
-#    only the console versions use (PlayStation Eye / Move calibration, Xbox 360 and PS3 storage messages);
-#  - entities (section 0x4): seven new objects: rows and an options part (copies of the game's
-#    IN-WORLD MARKERS row) and two tab titles (copies of CONTROLS); the Settings screen is raised a little;
+#    only the console versions use (PlayStation Eye / Move calibration, Xbox 360 and PS3 storage messages,
+#    Wii System Memory and Wii Remote messages);
+#  - entities (section 0x4): the new objects: a row and options parts (copies of the game's IN-WORLD MARKERS
+#    row) and three tab titles (copies of CONTROLS); the tab titles below GAME sit a little closer together
+#    (tab_lift_z in rows.json) so the sixth clears the bottom of the main menu's frame;
 #  - the space left over is kept as padding at the end of the English text pool, so every byte after the
 #    entity section stays where it was.
 # Only the package blocks that hold this first part are rewritten; the block table is unchanged.
@@ -156,9 +159,12 @@ def rebuild_entities():
     opt, ho = entity_copy(0x22f17b79, CONF['row4_options'], 0x6bedc426, ghash('Helper_Marker_Options'), -0.75)
     new.append(opt); names[CONF['row4_options']] = ho
     # two more tab titles below CONTROLS (each title hangs from the one above it)
+    # (each title hangs from the one above it; with six tabs they sit a little closer together, tab_lift_z
+    # higher than the game's spacing each, so the last one clears the bottom of the main menu's frame)
+    lift = CONF.get('tab_lift_z', 0.0)
     parent = 0x6e7b9135                     # HUDSettingMenu_Controls_Title
     for t in CONF['titles']:
-        e, h = entity_copy(0x6e7b9135, t, parent, ghash('Helper_Next'))
+        e, h = entity_copy(0x6e7b9135, t, parent, ghash('Helper_Next'), lift)
         new.append(e); names[t] = h; parent = h
     body = chunk(cnt.type, cnt.ver, cnt.flags, struct.pack('<I', n_old + len(new)))
     rest = bytearray(D[cnt.end:sec.end])
@@ -169,6 +175,10 @@ def rebuild_entities():
     # of the screen's bottom and of the button prompts
     def up(m): m[14] += CONF['settings_raise_z']
     patch_matrix(rest, cnt.end, 0x347aad94, up)
+    # the game's AUDIO and CONTROLS titles get the same lift as the new ones (see above)
+    def tab(m): m[14] += lift
+    for h in (0x37b34e20, 0x6e7b9135):      # HUDSettingMenu_Audio_Title, HUDSettingMenu_Controls_Title
+        patch_matrix(rest, cnt.end, h, tab)
     body += bytes(rest) + b''.join(new)
     return chunk(sec.type, sec.ver, sec.flags, body), names
 

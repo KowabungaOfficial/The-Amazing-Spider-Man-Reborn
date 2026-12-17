@@ -1,6 +1,6 @@
 # The Amazing Spider-Man Reborn
 
-The Amazing Spider-Man (2012) on modern PCs. Now with 4K and ultrawide, 120 fps and beyond at the right game speed, a FOV slider up to 120, render scale, SMAA, Temporal SMAA and TAA anti-aliasing, saving where you stand, camera options, sharper shadows, lots of post-processing, two new tabs of video and graphics settings inside the game's own Settings menu, support for almost every controller, smooth cutscenes, and Vulkan through DXVK.
+The Amazing Spider-Man (2012) on modern PCs. Now with 4K and ultrawide, 120 fps and beyond at the right game speed, a FOV slider up to 120, render scale, SMAA, Temporal SMAA and TAA anti-aliasing, saving where you stand, camera options, sharper shadows, lots of post-processing, new tabs of video, graphics and controller settings inside the game's own Settings menu, support for almost every controller with button prompts to match and buttons you can rearrange, smooth cutscenes, and Vulkan through DXVK.
 
 > [!WARNING]
 > Claude Opus 5.5 was used to do a lot of this work.
@@ -31,7 +31,7 @@ On the first start the mod does these one-time jobs on its own, then the game st
 
 These can be turned off in the mod's menu (Fixes tab).
 
-To uninstall: in the mod's menu, Fixes tab, turn off "VIDEO and GRAPHICS tabs in the game's Settings menu", quit,
+To uninstall: in the mod's menu, Fixes tab, turn off "VIDEO, GRAPHICS and CONTROLLER tabs in the game's Settings menu", quit,
 and start the game once (`Common.pkz` and `BaseGameplay.pkz` are put back exactly as they were). Then delete `d3d9.dll` and the `ASMReborn`
 folder. Optionally delete `Game.exe` and rename `Game.exe.4gb-backup` to `Game.exe`.
 
@@ -148,6 +148,13 @@ Features
   the usual DirectInput layout for any pad in no list), with camera speed per axis, response curve, deadzones, invert,
   vibration strength and a Nintendo-style A/B swap. The Settings menu, new tabs included,
   works with a controller. Fixed: non-Xbox pads froze the game on a black screen at start.
+- **Button prompts that match the pad:** PlayStation (Cross, Circle, Square, Triangle, L1/R1, L2/R2, touchpad,
+  Options) and Nintendo (B, A, Y, X, L/R, ZL/ZR, -, +) prompts with those pads, changing the moment a pad is plugged in
+  or used, in menus, loading screens and play.
+- **Rearrange the buttons:** the CONTROLLER tab gives any of A, B, X, Y, LB, RB, LT, RT and Back another job (Jump,
+  Attack, Web-Shoot / Web-Grab, Dodge / Interact, Web-Swing, Web-Rush, Web-Retreat, Photo mode, Cell phone). The jobs
+  swap, so every job keeps a button, and the prompts show the button that does each job now. Keyboard and mouse keys
+  are changed in the game itself: Settings > CONTROLS > CONTROLS SCHEME, then Q / E for the KEYBOARD/MOUSE page.
 - **Fixes from PCGamingWiki and elsewhere:** start-up movies skipped (option), video memory reported correctly for
   modern cards, a short clean display mode list (fixes start-up crashes and the 800x600 fallback), no "safe mode"
   after an unclean exit, an option to keep the game on fewer CPU threads, the launcher no longer needed.
@@ -162,6 +169,8 @@ Settings (main menu or pause menu), or F1 / Back + Start for the mod's own menu.
 | --- | --- |
 | VIDEO | Resolution, aspect ratio, render scale, display mode, VSync, frame rate, field of view, cutscene FOV lock, camera auto-center (Off, Slow, Normal), auto-center in fights, zoom in when standing, lip sync, anti-aliasing (Off, FXAA, FXAA Ultra, SMAA Low to Ultra, Temporal SMAA, TAA, SMAA + SSAA 2x or 4x), TAA sharpness, motion blur, depth of field, bloom, vignette, chromatic aberration |
 | GRAPHICS | Quality preset, texture filtering, shadow quality, shadow resolution, character shadows, ambient occlusion, light shafts, god rays, particles, level of detail, city life density, heat haze, halo glow, lens flare, Web Rush overlay, HUD at screen edges |
+| CONTROLLER | The button for each of Jump, Attack, Web-Shoot / Web-Grab, Dodge / Interact, Web-Swing, Web-Rush, Web-Retreat, Photo mode and Cell phone |
+| CONTROLS (the game's own) | Controls scheme: the keyboard and mouse keys (Q / E for the KEYBOARD/MOUSE page), camera sensitivity, inversion, vibration |
 | F1 menu | All of the above, plus post-processing, controller settings and fixes |
 
 The tabs are in all six of the game's languages, and work with a controller, the keyboard and the mouse (point at a

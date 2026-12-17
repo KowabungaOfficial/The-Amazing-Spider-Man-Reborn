@@ -929,5 +929,112 @@
   "it": "ESCI",
   "ru": "ВЫХОД",
   "es": "ABANDONAR PARTIDA"
+ },
+ "ASMR_TAB_CONTROLLER": {
+  "en": "CONTROLLER",
+  "fr": "MANETTE",
+  "de": "CONTROLLER",
+  "it": "CONTROLLER",
+  "ru": "ГЕЙМПАД",
+  "es": "MANDO"
+ },
+ "ASMR_BTN_JUMP": {
+  "en": "JUMP",
+  "fr": "SAUT",
+  "de": "SPRINGEN",
+  "it": "SALTA",
+  "ru": "ПРЫЖОК",
+  "es": "SALTAR"
+ },
+ "ASMR_BTN_ATTACK": {
+  "en": "ATTACK",
+  "fr": "ATTAQUER",
+  "de": "ANGRIFF",
+  "it": "ATTACCA",
+  "ru": "АТАКА",
+  "es": "ATACAR"
+ },
+ "ASMR_BTN_WEB_SHOOT": {
+  "en": "WEB-SHOOT / WEB-GRAB",
+  "fr": "SALVE / PRISE DE TOILE",
+  "de": "NETZSCHUSS / NETZGRIFF",
+  "it": "COLPO / PRESA DI RAGNATELA",
+  "ru": "ВЫСТРЕЛ / ЗАХВАТ",
+  "es": "DISPARO / ATRAPAR CON RED"
+ },
+ "ASMR_BTN_DODGE": {
+  "en": "DODGE / INTERACT",
+  "fr": "ESQUIVER / INTERAGIR",
+  "de": "AUSWEICHEN / INTERAGIEREN",
+  "it": "SCHIVA / INTERAGISCI",
+  "ru": "УКЛОНЕНИЕ / ДЕЙСТВИЕ",
+  "es": "ESQUIVAR / INTERACTUAR"
+ },
+ "ASMR_BTN_WEB_SWING": {
+  "en": "WEB-SWING",
+  "fr": "BALANCEMENT",
+  "de": "NETZSCHWUNG",
+  "it": "OSCILLAZIONE",
+  "ru": "ПОЛЕТ НА ПАУТИНЕ",
+  "es": "BALANCEO CON RED"
+ },
+ "ASMR_BTN_WEB_RUSH": {
+  "en": "WEB-RUSH",
+  "fr": "CHARGE DE TOILE",
+  "de": "NETZSPRINT",
+  "it": "SCATTO DI RAGNO",
+  "ru": "РЫВОК",
+  "es": "IMPULSO CON RED"
+ },
+ "ASMR_BTN_WEB_RETREAT": {
+  "en": "WEB-RETREAT",
+  "fr": "RETRAITE DE TOILE",
+  "de": "NETZRÜCKZUG",
+  "it": "FUGA DI RAGNO",
+  "ru": "ОТСТУПЛЕНИЕ",
+  "es": "RETIRADA CON RED"
+ },
+ "ASMR_BTN_PHOTO": {
+  "en": "PHOTO MODE",
+  "fr": "MODE PHOTO",
+  "de": "FOTOMODUS",
+  "it": "MODALITÀ FOTO",
+  "ru": "РЕЖИМ ФОТОГРАФИИ",
+  "es": "MODO FOTO"
+ },
+ "ASMR_BTN_PHONE": {
+  "en": "CELL PHONE",
+  "fr": "TÉLÉPHONE PORTABLE",
+  "de": "HANDY",
+  "it": "CELLULARE",
+  "ru": "МОБИЛЬНЫЙ",
+  "es": "TELÉFONO MÓVIL"
+ },
+ "ASMR_PAD_A": {
+  "en": "؁"
+ },
+ "ASMR_PAD_B": {
+  "en": "؂"
+ },
+ "ASMR_PAD_X": {
+  "en": "؀"
+ },
+ "ASMR_PAD_Y": {
+  "en": "؃"
+ },
+ "ASMR_PAD_LB": {
+  "en": "؄"
+ },
+ "ASMR_PAD_RB": {
+  "en": "؅"
+ },
+ "ASMR_PAD_LT": {
+  "en": "؆"
+ },
+ "ASMR_PAD_RT": {
+  "en": "؇"
+ },
+ "ASMR_PAD_BACK": {
+  "en": "؈"
  }
 }
