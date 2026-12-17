@@ -1,4 +1,4 @@
-Amazing Spider-Man Reborn 1.09
+Amazing Spider-Man Reborn 1.10
 ==============================
 
 Modern PC fixes and options for The Amazing Spider-Man (2012, Beenox).
@@ -10,35 +10,8 @@ own Settings menu, in two new tabs (VIDEO and GRAPHICS), in all six of the
 game's languages.
 
 
-NEW IN 1.09
+NEW IN 1.10
 -----------
-- Settings menu with the mouse: point at a tab's title (GRAPHICS, say), then
-  move onto its rows and change them, with no click on the tab. Pointing at
-  another tab's title from inside a tab goes back to the tab list. A title
-  has to be pointed at for a moment (0.12 s) to count, so passing over other
-  titles on the way to a row keeps the tab you chose, and after Esc or B
-  with the pointer resting on a row the tab is not entered again until the
-  mouse moves. This is for the mouse only and only in the Settings screen:
-  with a controller or the keyboard you still choose a tab with A or Enter,
-  wherever the pointer is (the mod checks which was used last, from the
-  game's own controller, keyboard and mouse reads). When you switch from a
-  controller back to the mouse, the game hides its pointer until you click
-  once. menuHoverTabs=0 in ASMReborn.ini turns this off.
-- Lens flare switch (GRAPHICS tab: LENS FLARE, and the F1 menu): turns off
-  the blue streak lines and star flares on lights indoors and the lens
-  flares in the city. They are particles with their own textures (found in
-  the game's packages: VFXFlareBlue_DA, VFXGlowFlare_DA, VFXLensFlareHalo_D,
-  VFXGlowFlare2_D), recognised by those textures when the game loads them.
-  The soft glow around lamps stays.
-- Every shadow at the shadow resolution you choose: each shadowed light (and
-  each part of the sun's shadow) has a quarter of the shadow map, so with an
-  8192 map each light had 4096. With CHARACTER SHADOWS on Sharp the map is
-  now twice the chosen size each way, so every light's shadow is the size
-  you chose (8192: a 16384 x 16384 map, 1 GB of video memory; 4096: an 8192
-  map, as 1.08's 8192). This costs frame rate at 8192: in Oscorp at 4K the
-  test PC (120 FPS cap) showed about 100 to 120 FPS. If you would rather have the
-  frame rate, choose 4096, or set shadowPerLight=0 in ASMReborn.ini for
-  1.08's behaviour.
 - Light through walls in Oscorp: the lab lights showed through the walls
   around the BioDome lab, so the robot's shadow appeared on the corridor
   floor and walls outside the lab glass, and teal light lit the corridor
@@ -88,6 +61,36 @@ NEW IN 1.09
   frame) is just inside the edge. Elsewhere the shadows are the game's own.
   On by default; "Lamp shadow edge fix" in the F1 menu (Graphics) or
   shadowEdgeFix=0 in ASMReborn.ini turns it off.
+
+NEW IN 1.09
+-----------
+- Settings menu with the mouse: point at a tab's title (GRAPHICS, say), then
+  move onto its rows and change them, with no click on the tab. Pointing at
+  another tab's title from inside a tab goes back to the tab list. A title
+  has to be pointed at for a moment (0.12 s) to count, so passing over other
+  titles on the way to a row keeps the tab you chose, and after Esc or B
+  with the pointer resting on a row the tab is not entered again until the
+  mouse moves. This is for the mouse only and only in the Settings screen:
+  with a controller or the keyboard you still choose a tab with A or Enter,
+  wherever the pointer is (the mod checks which was used last, from the
+  game's own controller, keyboard and mouse reads). When you switch from a
+  controller back to the mouse, the game hides its pointer until you click
+  once. menuHoverTabs=0 in ASMReborn.ini turns this off.
+- Lens flare switch (GRAPHICS tab: LENS FLARE, and the F1 menu): turns off
+  the blue streak lines and star flares on lights indoors and the lens
+  flares in the city. They are particles with their own textures (found in
+  the game's packages: VFXFlareBlue_DA, VFXGlowFlare_DA, VFXLensFlareHalo_D,
+  VFXGlowFlare2_D), recognised by those textures when the game loads them.
+  The soft glow around lamps stays.
+- Every shadow at the shadow resolution you choose: each shadowed light (and
+  each part of the sun's shadow) has a quarter of the shadow map, so with an
+  8192 map each light had 4096. With CHARACTER SHADOWS on Sharp the map is
+  now twice the chosen size each way, so every light's shadow is the size
+  you chose (8192: a 16384 x 16384 map, 1 GB of video memory; 4096: an 8192
+  map, as 1.08's 8192). This costs frame rate at 8192: in Oscorp at 4K the
+  test PC (120 FPS cap) showed about 100 to 120 FPS. If you would rather have the
+  frame rate, choose 4096, or set shadowPerLight=0 in ASMReborn.ini for
+  1.08's behaviour.
 - Flickering shadow under a chin (the man in the suit after the Rhino is led
   past): 1.08's shadow smoothing moved the shadow lookups through 64
   positions in a slowly drifting order, and on moving characters, where TAA

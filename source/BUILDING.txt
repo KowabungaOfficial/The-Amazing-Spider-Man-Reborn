@@ -60,7 +60,29 @@ Design notes
       larger than 2048 (shadowBiasFix=1). Measured at 8192 in the first chapter
       with a frozen frame: only character faces, hair and clothes change, and
       only lighter (self-shadow specks and streaks removed); a further x2 bias
-      changed nothing
+      changed nothing. 1.10: only the slope part is scaled (the constant part
+      is a plain depth offset; scaled with 1.09's 16384 map it let the BioDome
+      lab's light through walls). Characters (a vertex shader whose constant
+      table names Bones: kSkinned) get size/2048; everything else gets
+      size/chosen size (at least 2048), so the level has what the game gives
+      it at the chosen resolution (with the characters' amount the lab light
+      got under the corridor walls). BiasForDraw re-sends the slope bias when
+      a draw switches between the two
+    - lamp shadow edges (1.10, shaders.cpp EdgeGuard): the screen-space shadow
+      pass for spot and area lamps (ps 512c65b8, one-tap 20bceb43) is replaced
+      by the same pass (PostFxCompileGamePS) plus one check: in the outer 3%
+      of the lamp's shadow square, a point is also shadowed when the map just
+      inside the edge holds something nearer than 80% of its distance. It
+      closes the light line on the BIOLAB doors (a door frame running along
+      the square's edge, not quite parallel). shadowEdgeFix=0 turns it off
+    - BioDome lab light (1.10, shaders.cpp LabLight): the lab's omni lamp
+      (ps 9403e270, colour c140 (2.51, 8.86, 10), position (93.53, 4.67,
+      26.40) in vs c4..c6 .w) has shadow views with only the lab's props in
+      them, so it lit the corridors around the lab through their walls. For
+      that light only, its fade-out c139 (-0.05, 1.25: full to 5 m, none at
+      25 m) is sent as (-0.2, 2.6: full to 8 m, none at 13 m). The lab ends
+      about 10.5 m from the lamp, the nearest corridor floor is 12.8 m away.
+      lightLeakFix=0 turns it off
     - shadow layout (1.08, shaders.cpp): each shadowed light (and each sun
       cascade) has a quarter of the shadow map (slot 0..3 at (0|0.5, 0|0.5)),
       but draws into quarter x light fraction (light +0x244, rounded to 64 px;
