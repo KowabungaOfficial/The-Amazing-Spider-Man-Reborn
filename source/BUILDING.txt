@@ -134,8 +134,8 @@ Design notes
       0x705598e1). Pages: the rows get other words and actions; hidden rows
       alpha 0, titles and empty copies 0.45; the update hook steps over
       rows that can't be chosen, handles back (input 0x3c) and keeps the
-      alphas; mouse event 0xa8 (data[0] the entity) is given -1 for those
-      rows. Text made at run time goes through [0x104e23d8]+0x19c (the
+      alphas; mouse event 0xa8 (data[1] the entity under the cursor,
+      data[2] its part: 0x1040ddc7) is given -1 there for those rows. Text made at run time goes through [0x104e23d8]+0x19c (the
       engine copies it; 0x138 takes only the game's own strings). The
       YES / NO box is NEW GAME's (0x1040cdb1): {self Lookup(0x80000001),
       title, text, yes 0x85181865, no 0xc94021db, 0, 1, 0} sent as
@@ -157,7 +157,14 @@ Design notes
       per second (90; 45 measured as about 50, 0 none), +0x74 the standing
       distance and +0x168 the walking/running distance (ground cameras: 1 /
       2.2, hunter 2 / 3), +0x80 the pitch. Cameras take in a change when they
-      are next switched to (a jump, a landing). Shift+F2..F11 (dbgFxKeys) list
+      are next switched to (a jump, a landing). Tried for 1.10 and left out:
+      Game.exe 0x4a28b0 copies a block's 0x19c bytes field by field (callers
+      0x5063c7, 0x587b55 / 0x587bda: camera requests of 0x1d0 / 0x1b0 bytes
+      built each frame from [obj+4]+0x1f4, the copy at +0xc, flags put in
+      copy +0x188); copies found in memory (every field but +0x70, +0x94 and
+      +0x190..0x198 the block's) already held the new values after a change,
+      and writing them did not change the walking camera's standing distance
+      until the next jump: the distance in use is kept elsewhere. Shift+F2..F11 (dbgFxKeys) list
       the cameras, change fields and log the camera matrix
     - debug files: with dbgTaaKeys=1, F8 writes frames of 1024x576 crops
       (cap_<set>_<frame>_<k>.raw: 3 uint32 w, h, k, then BGRA rows) and F9
@@ -382,6 +389,40 @@ Design notes
       only a fallback and is removed after a few seconds,
       because a check inside Game.exe that runs about 90 s after start
       crashes the game when the file functions are hooked
+
+  Pause menu QUIT GAME (1.10):
+    - data: tools/menu_data/build_gameplay_patch.py makes
+      ASMReborn/data/BaseGameplay.asmrpatch from the game's
+      Data/BaseGameplay.pkz:
+        python3 tools/menu_data/build_gameplay_patch.py <game>/Data/BaseGameplay.pkz BaseGameplay.asmrpatch
+      The pause rows are entities in section 0x4 of BaseGameplay.pkz
+      (HUDPauseMenu_Resume 0xf8b66443, _Restart_Checkpoint 0xfcc8a206,
+      _Back_to_App 0x7c5e9738, _Options 0x655536a5, _Quit 0x88681d52). The
+      new row, ASMReborn_Pause_QuitGame (0xda6909f6), is a copy of _Quit
+      hung from it at its bone Helper_Next (0xecd70fdb), appended to section
+      0x4; the room comes from repeated strings in the English
+      "BaseGameplay" text table (section 0x12), so the part before the
+      streamed resources (2722116 bytes unpacked) keeps its size. Same
+      package format as Common.pkz; pkzpatch.cpp applies both (ApplyOne:
+      Data\<name>.pkz, data\<name>.asmrpatch, backup\<name>.pkz.head).
+    - pausemenu.cpp: the pause menu (vtable 0x1047829c; setup 0x1007b020,
+      list state enter 0x1007b8e0 and update 0x1007bb80, events 0x1007c4d0,
+      destructor 0x1007af20) has five rows {entity, action} at +0x2c + 8 *
+      row (RESUME 0x1007bfa0, RESTART 0x1007bfb0, QUIT CHAPTER / RETURN TO
+      CITY 0x1007c0a0, shown only where it applies, SETTINGS 0x1007c1b0,
+      QUIT TO MAIN MENU 0x1007c2e0); selected +0xbc, cool-down +0xc0,
+      active +0xc4, last row under the mouse +0xd4; text child +0x74 (on /
+      off +0x78 / +0x7c), bar child +0x80 (+0x84 / +0x88); sounds at
+      [+0x28] (+0x0c down, +0x10 up, +0x18 accept). The object has room for
+      five rows, so the sixth is kept by the hooks: while it is chosen the
+      menu's own selection stays on QUIT TO MAIN MENU without its
+      highlight; a step down from QUIT TO MAIN MENU or up from RESUME lands
+      on it. Mouse event 0xa8: data[1] the entity under the cursor (the menu
+      compares it with its rows, 0x1007c754); for the new row the menu gets
+      a copy with -1. QUIT GAME sends what the main menu's does (0x1040d6a0):
+      event 0x87f99e29 to GetUi(0x101, 0x1d4ac6aa), the game's "Do you want
+      to quit?" box. Its words: ASMR_QUIT_GAME in Common.pkz's tables (the
+      main menu's 0x56962bce if missing).
 
   Settings menu tabs (VIDEO and GRAPHICS):
     - data: tools/menu_data/build_patch.py makes ASMReborn/data/Common.asmrpatch

@@ -520,14 +520,14 @@ static int __fastcall Hk_MenuEvent(void* self, void* edx, uint32_t ev, void* dat
         if (yes) { s_loadWantTick = GetTickCount(); InterlockedExchange(&s_loadWant, k); Log("Saves: loading the %s copy", k == 0 ? "current" : k == 1 ? "previous" : "second previous"); }
         return 1;
     }
-    // the mouse over a row (event 0xa8, data[0] the entity): rows that can't be chosen are not there for it
+    // the mouse over a row (event 0xa8, data[1] the entity: 0x1040ddc7): rows that can't be chosen are not there for it
     if (ev == 0xa8 && data && s_pageMenu == self && Readable(data, 0x14)) {
-        int e = *(int*)data, row = -1;
+        int e = ((int*)data)[1], row = -1;
         for (int i = 0; i < 6; ++i) if (RowEnt(self, i) == e) row = i;
         if (Busy() || (row >= 0 && !s_rows[row].pick)) {
             int copy[8] = {};
             memcpy(copy, data, 0x14);
-            copy[0] = -1;
+            copy[1] = -1;
             return o_MenuEvent(self, edx, ev, copy);
         }
     }
