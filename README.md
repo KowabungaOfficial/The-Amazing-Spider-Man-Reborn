@@ -103,8 +103,8 @@ Features
   (on by default) keeps the game's own framing in story cutscenes.
 - **Camera:** auto-centering (the camera turning back behind Spider-Man as he runs) Off, Slow (half the game's speed,
   the default) or Normal; auto-centering in fights on or off; and Zoom in when standing off keeps the camera at the
-  walking and running distance when Spider-Man stands still. A camera option changed in the pause menu shows after the
-  next jump or landing.
+  walking and running distance when Spider-Man stands still. Auto-centering and the standing zoom apply at once, also
+  when changed in the pause menu.
 - **Render scale:** 50 to 200%.
 - **Smooth cutscenes and lip sync:** cutscenes took their timing from the soundtrack in uneven whole-millisecond steps
   and stood still for a frame now and then; they now move evenly. The sound engine reports what it has mixed, which

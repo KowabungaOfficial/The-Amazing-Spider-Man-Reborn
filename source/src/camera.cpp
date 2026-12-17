@@ -1,9 +1,10 @@
 // Camera options: auto-centering on foot (off, half the game's speed, the game's speed), auto-centering in fights,
 // and the camera's distance when Spider-Man stands still.
 // Each gameplay camera has a parameter block in the game's data (BaseSpiderMan.pkz, chunk 0x1391 version 6). The
-// game keeps these blocks in memory as loaded and its cameras read them (a camera takes in a change when it is
-// next switched to: after a jump, a landing, a fight), so a value changed there is what the camera uses. Found by
-// trying them in game (the camera's turn per second measured from its matrix):
+// game keeps these blocks in memory as loaded and its cameras read them when they are switched to (after a jump, a
+// landing, a fight), so a value changed there is what the camera uses from then on; the camera in use gets the
+// change at once as well (below, "the camera in use"). Found by trying them in game (the camera's turn per second
+// measured from its matrix):
 //   payload +0x74   distance while standing (CameraGround 1, CameraGroundHunter 2);
 //   payload +0x168  distance while walking and running (2.2 and 3; the camera eases between the two, which is the
 //                   zoom in when Spider-Man stops);
@@ -88,6 +89,95 @@ static float WantDist(const CamKnown& c) {
     return c.kind == 0 && !g_cfg.camStandZoom ? c.distMove : c.dist;
 }
 
+// ------------------------------------------------------------------ the camera in use
+// A camera turns its block into values of its own when it is switched to, so a block changed later waits for the
+// next jump or landing. Found with a marker value in the standing distance (dbgFxKeys, Ctrl+Shift+F6 / F7): the
+// camera in use keeps, in the game's heap,
+//   X + 0x000   the standing distance (block data +0x70), followed by its other converted values (X + 0x00C is
+//               block data +0x78; X + 0x050 the auto-centering speed in radians per second, block data +0x94);
+//   X + 0x198   a table of distance / height / depth / pitch for each way of moving: standing first (the standing
+//               distance, block data +0x74, +0x78, the pitch in radians), then walking (block data +0x164, ...).
+// When a setting changes, the memory is searched for these (every value checked against the block) and the
+// standing distance and turn speed are changed there too, so the change shows at once. The search runs in a
+// thread of its own (about 0.2 s).
+static const uint32_t kLiveTable = 0x198, kLiveSpeed = 0x50;
+struct LiveJob { float dist, distMove, speed, newDist, newSpeed; uint32_t b74, b78, b164; };
+static CRITICAL_SECTION s_liveLock;
+static std::vector<LiveJob> s_liveJobs;
+static HANDLE s_liveEvent = nullptr;
+
+static inline uint32_t Bits(float f) { uint32_t u; memcpy(&u, &f, 4); return u; }
+static inline float Rad(float deg) { return deg * 0.017453292f; }
+static void LiveApply(const std::vector<LiveJob>& jobs) {
+    static std::vector<uint8_t> buf((1 << 20) + 0x200);
+    const size_t kChunk = 1 << 20, kNeed = kLiveTable + 0x14;
+    int places = 0;
+    DWORD t0 = GetTickCount();
+    MEMORY_BASIC_INFORMATION mbi;
+    for (uintptr_t a = 0x10000; a < 0xFFFF0000u && VirtualQuery((void*)a, &mbi, sizeof(mbi)); ) {
+        uintptr_t base = (uintptr_t)mbi.BaseAddress;
+        size_t size = (size_t)mbi.RegionSize;
+        if (base + size <= a) break;
+        bool take = mbi.State == MEM_COMMIT && mbi.Type == MEM_PRIVATE && (mbi.Protect & (PAGE_READWRITE | PAGE_EXECUTE_READWRITE)) &&
+                    !(mbi.Protect & (PAGE_GUARD | PAGE_NOACCESS | PAGE_NOCACHE | PAGE_WRITECOMBINE)) &&
+                    base != (uintptr_t)buf.data() && size >= kNeed;
+        for (size_t off = 0; take && off + kNeed <= size; off += kChunk) {
+            size_t n = size - off < buf.size() ? size - off : buf.size();
+            SIZE_T got = 0;
+            if (!ReadProcessMemory(GetCurrentProcess(), (void*)(base + off), buf.data(), n, &got) || got < kNeed) continue;
+            size_t last = (got - kNeed) / 4, stop = kChunk / 4;
+            const uint32_t* w = (const uint32_t*)buf.data();
+            for (size_t i = 0; i <= last && i < stop; ++i) {
+                uint32_t v = w[i];
+                for (const LiveJob& j : jobs) {
+                    if (v != Bits(j.dist) && v != Bits(j.distMove)) continue;
+                    const uint32_t* t = w + i + kLiveTable / 4;
+                    if (w[i + 3] != j.b78 || t[0] != v || t[1] != j.b74 || t[2] != j.b78 || t[4] != j.b164) continue;
+                    uint8_t* at = (uint8_t*)(base + off + i * 4);
+                    if (v != Bits(j.newDist)) { WriteMemF(at, j.newDist); WriteMemF(at + kLiveTable, j.newDist); }
+                    float sp; memcpy(&sp, &w[i + kLiveSpeed / 4], 4);
+                    bool spOk = fabsf(sp - Rad(j.speed)) < 1e-4f || fabsf(sp - Rad(j.speed * 0.5f)) < 1e-4f || fabsf(sp) < 1e-6f;
+                    if (spOk && fabsf(sp - Rad(j.newSpeed)) > 1e-6f) WriteMemF(at + kLiveSpeed, Rad(j.newSpeed));
+                    ++places;
+                    if (g_cfg.dbgFxKeys) Log("Camera debug: camera in use at %p: distance %g -> %g, turn %g -> %g%s", at, *(float*)&v, j.newDist,
+                                             sp, Rad(j.newSpeed), spOk ? "" : " (turn speed not recognised, left)");
+                    break;
+                }
+            }
+        }
+        a = base + size;
+        if (a < base) break;
+    }
+    static int logs = 0;
+    if (++logs <= 30) Log("Camera: the setting applied to %d camera%s in use (%lu ms)", places, places == 1 ? "" : "s", GetTickCount() - t0);
+}
+static DWORD WINAPI LiveThread(void*) {
+    for (;;) {
+        WaitForSingleObject(s_liveEvent, INFINITE);
+        std::vector<LiveJob> jobs;
+        EnterCriticalSection(&s_liveLock);
+        jobs.swap(s_liveJobs);
+        LeaveCriticalSection(&s_liveLock);
+        if (!jobs.empty()) LiveApply(jobs);
+    }
+}
+static void LiveQueue(const std::vector<LiveJob>& jobs) {
+    static bool started = false;
+    if (!started) {
+        started = true;
+        InitializeCriticalSection(&s_liveLock);
+        s_liveEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        HANDLE t = s_liveEvent ? CreateThread(nullptr, 0, LiveThread, nullptr, 0, nullptr) : nullptr;
+        if (t) CloseHandle(t);
+        else { if (s_liveEvent) CloseHandle(s_liveEvent); s_liveEvent = nullptr; Log("Camera: no thread; camera settings apply at the next jump or landing"); }
+    }
+    if (!s_liveEvent) return;
+    EnterCriticalSection(&s_liveLock);
+    s_liveJobs = jobs;
+    LeaveCriticalSection(&s_liveLock);
+    SetEvent(s_liveEvent);
+}
+
 // Every quarter second: new blocks get their values, changed settings are written, and blocks the game has let
 // go of are forgotten. A block is only written while it is still in the table and still holds what was written.
 static void CamApply(bool force) {
@@ -100,6 +190,7 @@ static void CamApply(bool force) {
     int n = TableBlocks(blocks, 64, true);
     std::vector<CamKnown> keep;
     keep.reserve(n);
+    std::vector<LiveJob> live;
     for (int i = 0; i < n; ++i) {
         uint8_t* d = blocks[i].data;
         const CamId* ci = nullptr;
@@ -126,11 +217,17 @@ static void CamApply(bool force) {
             if (++logs <= 40) Log("Camera: %s at %p (distance %g, walking and running %g, turn speed %g)", ci->name, d, c.dist, c.distMove, c.speed);
         }
         float ws = WantSpeed(c), wd = WantDist(c);
-        if (ws != c.setSpeed && WriteMemF(d + kOffSpeed, ws)) c.setSpeed = ws;
-        if (wd != c.setDist && WriteMemF(d + kOffDist, wd)) c.setDist = wd;
+        bool changed = false;
+        if (ws != c.setSpeed && WriteMemF(d + kOffSpeed, ws)) { c.setSpeed = ws; changed = true; }
+        if (wd != c.setDist && WriteMemF(d + kOffDist, wd)) { c.setDist = wd; changed = true; }
+        if (changed && k) {          // a setting changed (not a block just loaded): the camera in use too
+            LiveJob j = {c.dist, c.distMove, c.speed, wd, ws, 0, 0, 0};
+            if (ReadMem(d + 0x74, &j.b74, 4) && ReadMem(d + 0x78, &j.b78, 4) && ReadMem(d + kOffDistMove, &j.b164, 4)) live.push_back(j);
+        }
         keep.push_back(c);
     }
     s_known.swap(keep);
+    if (!live.empty()) LiveQueue(live);
 }
 
 // ------------------------------------------------------------------ debug (dbgFxKeys)
@@ -192,6 +289,65 @@ static void ListTable() {
     for (auto& c : s_known) Log("  known %08X kind %d at %p: distance %g (set %g), running %g, speed %g (set %g)", c.id, c.kind, c.data, c.dist, c.setDist, c.distMove, c.speed, c.setSpeed);
 }
 
+// Ctrl+Shift+F6: the on-foot blocks' standing distance set to marker values (CameraGround 1.0001234, CameraGroundHunter
+// 2.0001234); Ctrl+Shift+F7: every place in memory holding a marker, with what is around it (to find where a camera
+// keeps the distance it uses).
+static const float kMarkG = 1.0001234f, kMarkH = 2.0001234f;
+static void MarkDist() {
+    for (auto& c : s_known) {
+        if (c.kind != 0) continue;
+        uint8_t* p = c.data + kOffDist;
+        float v = 0;
+        if (!ReadMem(p, &v, 4)) continue;
+        bool seen = false;
+        for (auto& w : s_dbgWrites) if (w.p == p) seen = true;
+        if (!seen) s_dbgWrites.push_back({p, v});
+        float m = c.id == 0xD086C7DD ? kMarkG : kMarkH;
+        WriteMemF(p, m);
+        c.setDist = m;
+        Log("Camera debug: block %p standing distance %g -> marker %.7f", c.data, v, m);
+    }
+}
+static void FindMarks() {
+    uint32_t mg, mh; memcpy(&mg, &kMarkG, 4); memcpy(&mh, &kMarkH, 4);
+    static std::vector<uint8_t> buf(1 << 20);
+    MEMORY_BASIC_INFORMATION mbi;
+    int hits = 0;
+    DWORD t0 = GetTickCount();
+    for (uintptr_t a = 0x10000; a < 0xFFFF0000u && VirtualQuery((void*)a, &mbi, sizeof(mbi)); ) {
+        uintptr_t base = (uintptr_t)mbi.BaseAddress;
+        size_t size = (size_t)mbi.RegionSize;
+        if (base + size <= a) break;
+        bool take = mbi.State == MEM_COMMIT && (mbi.Type == MEM_PRIVATE || mbi.Type == MEM_IMAGE) &&
+                    (mbi.Protect & (PAGE_READWRITE | PAGE_EXECUTE_READWRITE | PAGE_WRITECOPY)) &&
+                    !(mbi.Protect & (PAGE_GUARD | PAGE_NOACCESS | PAGE_NOCACHE | PAGE_WRITECOMBINE));
+        for (size_t off = 0; take && off < size; off += buf.size()) {
+            size_t n = size - off < buf.size() ? size - off : buf.size();
+            SIZE_T got = 0;
+            if (!ReadProcessMemory(GetCurrentProcess(), (void*)(base + off), buf.data(), n, &got) || got < 4) continue;
+            const uint32_t* w = (const uint32_t*)buf.data();
+            for (size_t i = 0; i < got / 4; ++i) {
+                if (w[i] != mg && w[i] != mh) continue;
+                uint8_t* at = (uint8_t*)(base + off + i * 4);
+                bool isBlock = false;
+                for (auto& c : s_known) if (at == c.data + kOffDist) isBlock = true;
+                if (++hits > 60) continue;
+                Log("Camera debug: marker %s at %p%s (region %p, %u KB, allocated at %p, type %lx)", w[i] == mg ? "ground" : "hunter", at,
+                    isBlock ? " = the block" : "", mbi.BaseAddress, (unsigned)(mbi.RegionSize >> 10), mbi.AllocationBase, mbi.Type);
+                if (isBlock) continue;
+                uint32_t d[64] = {};
+                ReadMem(at - 0x80, d, sizeof(d));
+                for (int r = 0; r < 64; r += 8)
+                    Log("    %+05X: %08X %08X %08X %08X %08X %08X %08X %08X", r * 4 - 0x80, d[r], d[r + 1], d[r + 2], d[r + 3], d[r + 4],
+                        d[r + 5], d[r + 6], d[r + 7]);
+            }
+        }
+        a = base + size;
+        if (a < base) break;
+    }
+    Log("Camera debug: %d markers in memory (%lu ms)", hits, GetTickCount() - t0);
+}
+
 extern volatile float g_camM[16];
 extern volatile LONG g_camSeq;
 static bool s_camLog = false;
@@ -199,9 +355,9 @@ static void CamDebugFrame() {
     if (!g_cfg.dbgFxKeys) return;
     static bool prev[10] = {};
     static const int kKey[10] = {VK_F2, VK_F3, VK_F9, VK_F4, VK_F10, VK_F11, 0, VK_F5, VK_F6, VK_F7};
-    bool shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0;
+    bool shift = (GetAsyncKeyState(VK_SHIFT) & 0x8000) != 0, ctrl = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
     for (int k = 0; k < 10; ++k) {
-        bool down = shift && kKey[k] && (GetAsyncKeyState(kKey[k]) & 0x8000) != 0;
+        bool down = shift && !ctrl && kKey[k] && (GetAsyncKeyState(kKey[k]) & 0x8000) != 0;
         if (down && !prev[k]) {
             int kind; uint32_t off;
             switch (k) {
@@ -221,6 +377,12 @@ static void CamDebugFrame() {
         }
         prev[k] = down;
     }
+    static bool prevM[2] = {};
+    bool cs = shift && (GetAsyncKeyState(VK_CONTROL) & 0x8000);
+    bool m6 = cs && (GetAsyncKeyState(VK_F6) & 0x8000), m7 = cs && (GetAsyncKeyState(VK_F7) & 0x8000);
+    if (m6 && !prevM[0]) MarkDist();
+    if (m7 && !prevM[1]) FindMarks();
+    prevM[0] = m6; prevM[1] = m7;
     static DWORD last = 0;
     if (s_camLog && GetTickCount() - last >= 250) {
         last = GetTickCount();

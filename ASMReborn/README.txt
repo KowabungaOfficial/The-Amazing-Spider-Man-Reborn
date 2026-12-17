@@ -117,10 +117,12 @@ NEW IN 1.10
   as in the game): the game moves the camera in close when Spider-Man
   stops and back out when he walks or runs. OFF keeps it at the walking
   and running distance all the time, so standing still looks the same as
-  moving. The camera options take effect the next time the camera changes
-  (a jump, a landing, a fight): changed in the pause menu, they show after
-  your next jump, not while Spider-Man keeps walking. They are camCenter,
-  camCombatCenter and camStandZoom in ASMReborn.ini.
+  moving. CAMERA AUTO-CENTER and ZOOM IN WHEN STANDING apply at once:
+  changed in the pause menu, the camera moves in or out as soon as the
+  game goes on (the camera in use keeps its own copy of these values, and
+  the mod changes that copy too, about a third of a second after the
+  change). AUTO-CENTER IN FIGHTS applies from the next fight. They are
+  camCenter, camCombatCenter and camStandZoom in ASMReborn.ini.
 - Field of view after the main menu: after "Quit to main menu" and
   Continue, the game's camera kept a flag the mod took for a menu camera,
   so the field of view setting stopped applying until the game was
@@ -614,7 +616,8 @@ NOTES
     field of     two 8-byte instructions, only while a custom FOV is on;
     view         with the default FOV, Game.exe's code is never touched
     camera       two numbers in each of three camera parameter blocks the
-    options      game loaded (no code)
+    options      game loaded, and the same two in the camera in use when a
+                 setting changes (no code)
     shadow       three numbers in two places, only when a shadow resolution
     resolution   is chosen, before the shadow map is made
     bloom, DOF,  one value in the renderer's settings (no code)
@@ -656,11 +659,8 @@ NOT YET DONE
   fight it was not tried. The camera options cover the on-foot cameras
   (CameraGround, CameraGroundHunter) and the fight camera (CameraCombat);
   web-swinging, wall-running and boss fights keep the game's own cameras.
-  A camera option changed in the pause menu shows after the next jump or
-  landing. Making it apply at once was tried for 1.10: the copies the
-  cameras keep of their settings were found in memory and changed too, but
-  the walking camera still kept the distance it took when it was switched
-  to, so it was left as it is.
+  AUTO-CENTER IN FIGHTS changed during a fight was not tried (it applies
+  from the next fight).
 - Draw distance: checked again for 1.06. The renderer keeps the launcher's
   draw distance setting but none of the twelve places that read the
   renderer's quality settings looks at it. How far the city reaches is set
