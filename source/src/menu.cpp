@@ -484,6 +484,8 @@ static void TabController() {
     SliderF("Vibration", &g_cfg.vibration, 0.f, 2.f, "%.2fx");
     Check("Swap A and B (Nintendo layout)", &g_cfg.swapAB);
     ImGui::TextDisabled("Controller options apply instantly.");
+    ImGui::TextDisabled("To give any button another job: the game's Settings, CONTROLLER tab.");
+    ImGui::TextDisabled("Keyboard and mouse keys: the game's Settings, CONTROLS, CONTROLS SCHEME, then Q / E.");
 }
 
 static void TabFixes() {
@@ -496,7 +498,7 @@ static void TabFixes() {
     ImGui::BulletText("No safe-mode fallback after an unclean exit");
     ImGui::BulletText("4GB patch: %s", LaaApplied() ? "applied (the game can use 4 GB of memory)"
                                                     : "not applied (turn on the option below and restart)");
-    ImGui::BulletText("Game Settings menu: %s", g_nativeData ? "VIDEO and GRAPHICS tabs added"
+    ImGui::BulletText("Game Settings menu: %s", g_nativeData ? "VIDEO, GRAPHICS and CONTROLLER tabs added"
                                                              : "original (turn on the option below and restart)");
 
     ImGui::SeparatorText("Options");
@@ -525,8 +527,8 @@ static void TabFixes() {
     Check("4GB patch Game.exe automatically", &g_cfg.autoLaa,
           "Lets the 32-bit game use 4 GB of memory instead of 2 GB. The mod sets the flag on Game.exe once and restarts the game "
           "into it; the original is kept as Game.exe.4gb-backup.");
-    Check("VIDEO and GRAPHICS tabs in the game's Settings menu", &g_cfg.nativeRows,
-          "Adds VIDEO and GRAPHICS to Settings in the game's own menus, in the game's six languages. Their data goes into "
+    Check("VIDEO, GRAPHICS and CONTROLLER tabs in the game's Settings menu", &g_cfg.nativeRows,
+          "Adds VIDEO, GRAPHICS and CONTROLLER to Settings in the game's own menus, in the game's six languages. Their data goes into "
           "Data\\Common.pkz (its original header is kept in ASMReborn\\backup); turning this off puts the original back on the next start.");
     RestartTag();
     Check("Skip the old launcher", &g_cfg.skipLauncher,

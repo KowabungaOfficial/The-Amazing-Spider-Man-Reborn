@@ -1,13 +1,15 @@
-// The game's own Settings screen gets two more tabs, VIDEO and GRAPHICS, below GAME / AUDIO / CONTROLS.
+// The game's own Settings screen gets three more tabs, VIDEO, GRAPHICS and CONTROLLER, below GAME / AUDIO /
+// CONTROLS.
 //
 // Three parts work together:
-//  - data: Data\Common.pkz gets two tab titles (copies of CONTROLS), an options part for the ADJUST
-//    BRIGHTNESS row and two more rows below it (copies of IN-WORLD MARKERS), and all the words in six
+//  - data: Data\Common.pkz gets three tab titles (copies of CONTROLS; the six titles sit a little closer
+//    together than the game's three, so the last one clears the main menu's frame), an options part for the
+//    ADJUST BRIGHTNESS row and one more row below it (a copy of IN-WORLD MARKERS), and all the words in six
 //    languages (pkzpatch.cpp, tools/menu_data/build_patch.py);
 //  - text: the words come from the game's own text tables, so they follow the game's language;
-//  - code: GameLogic.dll's Settings screen handles three tabs, and its GAME tab five rows. VIDEO and GRAPHICS
-//    are pages shown on the GAME tab's panel: when one of them is chosen the GAME tab's seven rows (its five,
-//    plus the two added) show that page's settings, and the page scrolls when it has more than seven.
+//  - code: GameLogic.dll's Settings screen handles three tabs, and its GAME tab five rows. VIDEO, GRAPHICS and
+//    CONTROLLER are pages shown on the GAME tab's panel: when one of them is chosen the GAME tab's rows (its
+//    five, plus the one added) show that page's settings, and the page scrolls when it has more than six.
 // GameLogic.dll is not covered by the executable's DRM checks, so its functions are hooked normally.
 #include "common.h"
 #include "MinHook.h"
@@ -202,8 +204,29 @@ static const Item kGraphics[] = {
     {"ASMR_WEB_RUSH_OVERLAY", OnOff, [] { return g_cfg.webRushOverlay; }, [](int v) { g_cfg.webRushOverlay = v; return false; }},
     {"ASMR_HUD_EDGES", OnOff, [] { return g_cfg.hudEdges; }, [](int v) { g_cfg.hudEdges = v; return false; }},
 };
+// CONTROLLER: each row is one of the game's buttons (by what it does in the game) and the pad's button that does
+// that job now. The row always shows the glyph of the game's button: the mod draws that glyph as the picture of
+// the pad's button doing its job (buttons.cpp), so the row shows the pad's button, in the pad's style. Giving a job
+// to a button that had another one gives that other job the button this row had (input.cpp, PadMapSet).
+template<int B> static int PadChoices(Choice* c) {
+    static const char* const kGlyph[PAD_MAPPED] = {"ASMR_PAD_A", "ASMR_PAD_B", "ASMR_PAD_X", "ASMR_PAD_Y", "ASMR_PAD_LB",
+                                                   "ASMR_PAD_RB", "ASMR_PAD_LT", "ASMR_PAD_RT", "ASMR_PAD_BACK"};
+    for (int p = 0; p < PAD_MAPPED; ++p) C(c[p], p, kGlyph[B]);
+    return PAD_MAPPED;
+}
+template<int B> static int PadGet() { int m[PAD_MAPPED]; PadMap(m); return m[B]; }
+template<int B> static bool PadSet(int v) { PadMapSet(B, v); return false; }
+#define PAD_ROW(label, b) {label, PadChoices<b>, PadGet<b>, PadSet<b>}
+static const Item kController[] = {
+    PAD_ROW("ASMR_BTN_JUMP", 0), PAD_ROW("ASMR_BTN_ATTACK", 2), PAD_ROW("ASMR_BTN_WEB_SHOOT", 1), PAD_ROW("ASMR_BTN_DODGE", 3),
+    PAD_ROW("ASMR_BTN_WEB_SWING", 7), PAD_ROW("ASMR_BTN_WEB_RUSH", 5), PAD_ROW("ASMR_BTN_WEB_RETREAT", 4),
+    PAD_ROW("ASMR_BTN_PHOTO", 6), PAD_ROW("ASMR_BTN_PHONE", 8),
+};
+#undef PAD_ROW
+static const int kPages = 3;                // VIDEO, GRAPHICS, CONTROLLER
 static const Item* PageItems(int pg, int* n) {
     if (pg == 0) { *n = (int)(sizeof(kVideo) / sizeof(kVideo[0])); return kVideo; }
+    if (pg == 2) { *n = (int)(sizeof(kController) / sizeof(kController[0])); return kController; }
     *n = (int)(sizeof(kGraphics) / sizeof(kGraphics[0])); return kGraphics;
 }
 static int CurrentIndex(const Item& it, const Choice* c, int m) {
@@ -219,6 +242,12 @@ static int ValueString(const Item& it) {
     return m ? Str(c[CurrentIndex(it, c, m)].key) : -1;
 }
 static void Defaults(int pg) {
+    if (pg == 2) {
+        PadMapReset();
+        SettingsSave();
+        MenuNote("Every button does its own job again.");
+        return;
+    }
     if (pg == 0) {
         g_cfg.vsync = 1; g_cfg.fpsCap = 0; g_cfg.fov = 0.f; g_cfg.aaMode = 8; g_cfg.taaSharp = 0.5f; g_cfg.fovLockCutscenes = 1; g_cfg.lipSyncMs = 10;
         g_cfg.camCenter = 1; g_cfg.camCombatCenter = 1; g_cfg.camStandZoom = 1;
@@ -255,11 +284,13 @@ static void Resolve(Row& r) {
 static uint8_t* s_self = nullptr;
 template<class T> static T& F(uint32_t off) { return *(T*)(s_self + off); }
 
-// Which tab the Settings screen shows: 0 GAME, 1 AUDIO, 2 CONTROLS (the game's own), 3 VIDEO, 4 GRAPHICS.
+// Which tab the Settings screen shows: 0 GAME, 1 AUDIO, 2 CONTROLS (the game's own), 3 VIDEO, 4 GRAPHICS,
+// 5 CONTROLLER.
 static int s_vtab = 0;
-static int Page() { return s_vtab == 3 ? 0 : s_vtab == 4 ? 1 : -1; }
+static int Page() { return s_vtab >= 3 && s_vtab < 3 + kPages ? s_vtab - 3 : -1; }
 static bool s_pageShown = false;            // the GAME tab's rows show a page now
-static int s_sel[2], s_off[2];              // selected setting and first row shown, per page
+static int s_sel[kPages], s_off[kPages];    // selected setting and first row shown, per page
+static int s_tintIn = 0;                    // CONTROLLER: frames until the selected value gets its colours back
 static int s_lastHover = -1;                // row the mouse was over: hovering selects only when it moves to another
 static int s_wheel = 0;                     // mouse wheel not yet turned into whole notches
 
@@ -346,6 +377,9 @@ static void Highlight(int slot, bool on) {
     if (slot < 5) { F<int>(0x248) = slot; AsmrCallRowAnim(GL(on ? 0x1016a550 : 0x1016a6b0), s_self, slot); }
     if (slot >= 5) { PlayAnim(r.ent, r.lText, on ? r.lTextOn : r.lTextOff); PlayAnim(r.ent, r.lMark, on ? r.lMarkOn : r.lMarkOff); }
     if (slot >= 4) { PlayAnim(r.opt, r.oText, on ? r.oTextOn : r.oTextOff); PlayAnim(r.opt, r.oPaint, on ? r.oPaintOn : r.oPaintOff); }
+    // CONTROLLER: the selected row's value keeps the unselected (white) text colour, so its button picture keeps
+    // its own colours on the white brush instead of turning into a black shape
+    if (on && Page() == 2) PlayAnim(r.opt, r.oText, r.oTextOff);
 }
 
 static void PageTexts(int pg) {
@@ -385,6 +419,7 @@ static void Move(int pg, int d) {
     if (s_sel[pg] < s_off[pg]) s_off[pg] = s_sel[pg];
     if (s_sel[pg] > s_off[pg] + kSlots - 1) s_off[pg] = s_sel[pg] - (kSlots - 1);
     int newSlot = s_sel[pg] - s_off[pg];
+    PadMapCommit();
     if (s_off[pg] != oldOff) PageTexts(pg);
     if (newSlot != oldSlot) { Highlight(oldSlot, false); Highlight(newSlot, true); }
     UiSound(0x10);
@@ -406,7 +441,9 @@ static void Change(int pg, int d) {
     UiSound(d > 0 ? 0x24 : 0x20);
     F<float>(0x254) = Cooldown();
     if (restart) MenuNote("This setting takes effect the next time the game starts.");
-    Log("Settings menu: %s set to %s%s", item.label, c[i].key, restart ? " (after a restart)" : "");
+    static const char* const kPadName[PAD_MAPPED] = {"A", "B", "X", "Y", "LB", "RB", "LT", "RT", "Back"};
+    if (pg == 2) Log("Settings menu: %s on the pad's %s", item.label, kPadName[c[i].v]);
+    else Log("Settings menu: %s set to %s%s", item.label, c[i].key, restart ? " (after a restart)" : "");
 }
 
 static void PageInput(int pg) {
@@ -482,6 +519,7 @@ static int PageMouse(int pg, int hit, int part) {
         if (slot != s_lastHover && s_sel[pg] != i && ready) {
             Highlight(s_sel[pg] - s_off[pg], false);
             s_sel[pg] = i;
+            PadMapCommit();
             Highlight(slot, true);
             UiSound(0x10);
             F<float>(0x254) = Cooldown();
@@ -510,7 +548,9 @@ static int __fastcall Hk_Event(uint8_t* self, void* edx, uint32_t ev, void* data
         if (ev == 0x705598e1) {                  // the tab gets the focus: the game selects its first row
             int r = o_Event(self, edx, ev, data);
             s_sel[pg] = 0; s_off[pg] = 0;
+            PadMapCommit();
             PageTexts(pg);
+            if (pg == 2) s_tintIn = 8;           // as in Highlight, once the game has lit its first row (a few frames on)
             return r;
         }
     }
@@ -521,6 +561,10 @@ static int __fastcall Hk_Event(uint8_t* self, void* edx, uint32_t ev, void* data
 
 static void __fastcall Hk_State(uint8_t* self, void* edx, int arg) {
     int pg = Page();
+    if (self == s_self && pg == 2 && s_tintIn > 0 && --s_tintIn == 0) {
+        Row& r = s_slot[s_sel[pg] - s_off[pg]];
+        PlayAnim(r.opt, r.oText, r.oTextOff);
+    }
     if (self != s_self || pg < 0 || !s_pageShown || TabState() != 0) { o_State(self, edx, arg); return; }
     static bool wasActive = false;
     bool active = F<uint8_t>(0x258) != 0;
@@ -544,17 +588,19 @@ static void __fastcall Hk_State(uint8_t* self, void* edx, int arg) {
 // HUDSettingMenu keeps its three tabs in 0x14-byte entries from +0x34: in / out animations, the header text
 // (+0x3c), the tab's menu object (+0x40) and its title entity (+0x44). Current tab +0xa0, tab list active
 // +0xa5, switch cool-down +0x70; the titles' text part +0x78 (animations on +0x7c, off +0x80) and their
-// second part +0x84 (+0x88, +0x8c). VIDEO and GRAPHICS use the GAME entry with their own title and header.
+// second part +0x84 (+0x88, +0x8c). VIDEO, GRAPHICS and CONTROLLER use the GAME entry with their own title and header.
 static uint8_t* s_cont = nullptr;
-static int s_gameTitle = -1, s_gameHeader = -1, s_title[2] = {-1, -1}, s_header[2] = {-1, -1};
+static int s_gameTitle = -1, s_gameHeader = -1, s_title[kPages] = {-1, -1, -1}, s_header[kPages] = {-1, -1, -1};
+static int TitleOf(int v) { return v >= 3 && v < 3 + kPages ? s_title[v - 3] : -1; }
 template<class T> static T& CF(uint8_t* c, uint32_t off) { return *(T*)(c + off); }
 
 static void SetVtab(uint8_t* c, int v) {
-    if (v != s_vtab && (v == 3 || v == 4)) { s_sel[v - 3] = 0; s_off[v - 3] = 0; s_lastHover = -1; s_wheel = 0; }
+    bool page = v >= 3 && v < 3 + kPages;
+    if (v != s_vtab && page) { s_sel[v - 3] = 0; s_off[v - 3] = 0; s_lastHover = -1; s_wheel = 0; }
     s_vtab = v;
     if (s_gameTitle == -1) return;
-    CF<int>(c, 0x44) = v == 3 ? s_title[0] : v == 4 ? s_title[1] : s_gameTitle;
-    CF<int>(c, 0x3c) = v == 3 ? s_header[0] : v == 4 ? s_header[1] : s_gameHeader;
+    CF<int>(c, 0x44) = page ? s_title[v - 3] : s_gameTitle;
+    CF<int>(c, 0x3c) = page ? s_header[v - 3] : s_gameHeader;
 }
 static int EngineTab(int v) { return v == 1 ? 1 : v == 2 ? 2 : 0; }
 static void SyncVtab(uint8_t* c) {
@@ -570,7 +616,7 @@ static void TitleAnim(uint8_t* c, int title, bool on) {
 extern "C" int __cdecl AsmrTabStep(uint8_t* c, int dir) {
     SyncVtab(c);
     int before = EngineTab(s_vtab);
-    SetVtab(c, ((s_vtab + (dir > 0 ? 1 : -1)) % 5 + 5) % 5);
+    SetVtab(c, ((s_vtab + (dir > 0 ? 1 : -1)) % (3 + kPages) + 3 + kPages) % (3 + kPages));
     int after = EngineTab(s_vtab);
     if (before == 0 && after == 0) ApplyContent();   // the game shows the same panel again: new content now
     return after;
@@ -590,15 +636,17 @@ static void SetupTitles(uint8_t* c) {
     }
     if (s_gameTitle == -1) { s_gameTitle = CF<int>(c, 0x44); s_gameHeader = CF<int>(c, 0x3c); }
     s_title[0] = GetUi(GHash("ASMReborn_Video_Title")); s_title[1] = GetUi(GHash("ASMReborn_Graphics_Title"));
-    s_header[0] = Str("ASMR_TAB_VIDEO"); s_header[1] = Str("ASMR_TAB_GRAPHICS");
-    static int registered[2] = {-1, -1};
-    for (int k = 0; k < 2; ++k) {
+    s_title[2] = GetUi(GHash("ASMReborn_Controller_Title"));
+    s_header[0] = Str("ASMR_TAB_VIDEO"); s_header[1] = Str("ASMR_TAB_GRAPHICS"); s_header[2] = Str("ASMR_TAB_CONTROLLER");
+    static int registered[kPages] = {-1, -1, -1};
+    for (int k = 0; k < kPages; ++k) {
         if (s_title[k] == -1) continue;
         if (registered[k] != s_title[k]) { Register(s_title[k]); registered[k] = s_title[k]; }
         SetText(s_title[k], CF<int>(c, 0x78), s_header[k]);
         TitleAnim(c, s_title[k], s_vtab == 3 + k);
     }
-    if (s_titlesFor != c) Log("Settings menu: tabs VIDEO %08x GRAPHICS %08x (GAME %08x), texts %08x %08x", s_title[0], s_title[1], s_gameTitle, s_header[0], s_header[1]);
+    if (s_titlesFor != c) Log("Settings menu: tabs VIDEO %08x GRAPHICS %08x CONTROLLER %08x (GAME %08x), texts %08x %08x %08x", s_title[0], s_title[1],
+                              s_title[2], s_gameTitle, s_header[0], s_header[1], s_header[2]);
     s_titlesFor = c;
 }
 
@@ -626,11 +674,11 @@ static int __fastcall Hk_CEvent(uint8_t* c, void* edx, uint32_t ev, void* data) 
     }
     // Hovering, without clicks: moving onto a row of the tab being shown enters that tab (the game's own accept,
     // as for a click on the tab), and moving onto a tab's title from inside a tab goes back to the tab list (the
-    // game's own back), where hovering a title shows that tab. GAME, VIDEO and GRAPHICS know their rows; on AUDIO
+    // game's own back), where hovering a title shows that tab. GAME and the mod's tabs know their rows; on AUDIO
     // and CONTROLS anything under the cursor that is not a tab title counts as a row.
     if (ev == 0xa8 && data && c == s_cont && c == s_titlesFor && s_gameTitle != -1 && g_cfg.menuHoverTabs) {
         int hit = ((int*)data)[1];
-        bool title = hit != -1 && (hit == s_title[0] || hit == s_title[1] || hit == s_gameTitle ||
+        bool title = hit != -1 && (hit == s_title[0] || hit == s_title[1] || hit == s_title[2] || hit == s_gameTitle ||
                                    hit == CF<int>(c, 0x44) || hit == CF<int>(c, 0x58) || hit == CF<int>(c, 0x6c));
         static DWORD s_lastPost = 0;
         bool calm = GetTickCount() - s_lastPost > 350 && CF<float>(c, 0x70) <= 0.f;
@@ -661,7 +709,7 @@ static int __fastcall Hk_CEvent(uint8_t* c, void* edx, uint32_t ev, void* data) 
         }
         if (title && mouseLast) {
             SyncVtab(c);
-            int shown = s_vtab == 3 ? s_title[0] : s_vtab == 4 ? s_title[1] : CF<int>(c, 0x44 + CF<int>(c, 0xa0) * 0x14);
+            int shown = Page() >= 0 ? TitleOf(s_vtab) : CF<int>(c, 0x44 + CF<int>(c, 0xa0) * 0x14);
             if (hit != shown) {
                 if (hit != s_pendHit) { s_pendHit = hit; s_pendT = GetTickCount(); return 1; }
                 if (GetTickCount() - s_pendT < 120) return 1;
@@ -670,7 +718,7 @@ static int __fastcall Hk_CEvent(uint8_t* c, void* edx, uint32_t ev, void* data) 
         if (CF<uint8_t>(c, 0xa5) && hit != -1 && !title && calm && moving) {
             SyncVtab(c);
             bool row = false;
-            if (s_vtab == 0 || s_vtab == 3 || s_vtab == 4) {
+            if (s_vtab == 0 || Page() >= 0) {
                 int pg = s_vtab - 3, n = 5;
                 if (pg >= 0) PageItems(pg, &n);
                 for (int sl = 0; sl < kSlots && !row; ++sl)
@@ -681,13 +729,13 @@ static int __fastcall Hk_CEvent(uint8_t* c, void* edx, uint32_t ev, void* data) 
         }
         if (!CF<uint8_t>(c, 0xa5) && title && calm && moving) {
             SyncVtab(c);
-            int now = s_vtab == 3 ? s_title[0] : s_vtab == 4 ? s_title[1] : CF<int>(c, 0x44 + CF<int>(c, 0xa0) * 0x14);
+            int now = Page() >= 0 ? TitleOf(s_vtab) : CF<int>(c, 0x44 + CF<int>(c, 0xa0) * 0x14);
             if (hit != now) { PostMenuInput(0x3c); s_lastPost = GetTickCount(); return 1; }
         }
     }
     if (ev == 0xa8 && data && c == s_cont && c == s_titlesFor && CF<uint8_t>(c, 0xa5) && s_gameTitle != -1) {
         int hit = ((int*)data)[1];
-        int target = hit == -1 ? -1 : hit == s_title[0] ? 3 : hit == s_title[1] ? 4 : (hit == s_gameTitle && Page() >= 0) ? 0 : -1;
+        int target = hit == -1 ? -1 : hit == s_title[0] ? 3 : hit == s_title[1] ? 4 : hit == s_title[2] ? 5 : (hit == s_gameTitle && Page() >= 0) ? 0 : -1;
         if (target >= 0) {
             SyncVtab(c);
             int e = CF<int>(c, 0xa0);
@@ -744,5 +792,5 @@ void NativeMenuInstall(HMODULE gameLogic) {
               CodeHook(GL(0x101550f0), (void*)&Hk_CEvent, (void**)&o_CEvent, "Settings screen events") &&
               CodeHook(GL(0x10154970), (void*)&Hk_List, (void**)&o_List, "Settings screen tab list") &&
               WriteMem(GL(0x10154ce7), call, 5);
-    Log(ok ? "Settings menu: VIDEO and GRAPHICS tabs added" : "Settings menu tabs: hooking failed");
+    Log(ok ? "Settings menu: VIDEO, GRAPHICS and CONTROLLER tabs added" : "Settings menu tabs: hooking failed");
 }

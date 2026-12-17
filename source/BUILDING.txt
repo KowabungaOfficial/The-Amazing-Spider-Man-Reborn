@@ -433,27 +433,33 @@ Design notes
       to quit?" box. Its words: ASMR_QUIT_GAME in Common.pkz's tables (the
       main menu's 0x56962bce if missing).
 
-  Settings menu tabs (VIDEO and GRAPHICS):
+  Settings menu tabs (VIDEO and GRAPHICS; CONTROLLER in 1.11):
     - data: tools/menu_data/build_patch.py makes ASMReborn/data/Common.asmrpatch
       from the game's Data/Common.pkz:
         python3 tools/menu_data/build_patch.py <game>/Data/Common.pkz Common.asmrpatch
       The engine reads a package's sections up to its streamed resources
       (sections 0x26, found by absolute offsets), so the change stays inside
-      that first part and keeps its size: five entity objects are added to
+      that first part and keeps its size: six entity objects are added to
       section 0x4 (a row and an options part copied from
       HUDSettingMenu_Marker / _Marker_Options, an options part for the
-      brightness row, two titles copied from HUDSettingMenu_Controls_Title),
+      brightness row, three titles copied from HUDSettingMenu_Controls_Title;
+      each title hangs from the one above at its bone Helper_Next, and the
+      ones below GAME (HUDSettingMenu_Audio_Title 0x37b34e20,
+      _Controls_Title 0x6e7b9135 and the new ones) are raised tab_lift_z
+      (rows.json, 0.08) in their local matrix so the sixth clears the main
+      menu's frame),
       the settings panel is made a row taller, the six "Common" text tables
       get the new strings (strings.json) and drop console-only ones
-      (remove_strings.json), and the left-over bytes pad the English pool.
+      (remove_strings.json; 1.11 adds the Wii memory and Wii Remote
+      messages), and the left-over bytes pad the English pool.
       Only the package blocks holding that part are rewritten. Text ids and
       bone names use the engine's hash (CRC-32 of the upper-cased name,
       GameLogic 0x101ce3d0).
     - pkzpatch.cpp applies it from DllMain (original bytes kept in
       ASMReborn/backup, restored when the option is off).
     - nativemenu.cpp: HUDSettingMenu keeps three 0x14-byte tab entries from
-      +0x34 (title +0x44, header text +0x3c, menu +0x40); VIDEO and GRAPHICS
-      use the GAME entry with their own title and header, swapped in by the
+      +0x34 (title +0x44, header text +0x3c, menu +0x40); VIDEO, GRAPHICS and
+      CONTROLLER use the GAME entry with their own title and header, swapped in by the
       tab list's "next tab" call (0x10154ce7, patched), the mouse (events
       0x101550f0) and restored by the closing state (0x10154e30, thiscall,
       one argument) and on opening (event 0xb1c2860a). The GAME tab
@@ -461,3 +467,55 @@ Design notes
       settings on its rows; part visibility is kGfx+0x128. New entities must
       be registered with ui+0xFC like the game's own, or their animations
       stop while the game is paused.
+
+  Button prompts that match the pad (1.11, buttons.cpp):
+    - The prompts are glyphs of the game's two fonts (Main.pkz section 0xc,
+      chunk 700: header 701 and a glyph table 702 of 36-byte records {u32
+      flags, f u0, v0, u1, v1, u32 char, 3 f}; pixel = f * the texture's
+      width / height; u0 > u1: the glyph is kept a quarter turn clockwise).
+      Font_Text_01 is a 1000x992 DXT5 texture (2 levels), Font_Title_01
+      808x800; the mod knows them by the FNV-1a hash of their top level's
+      blocks when the game fills them (shaders.cpp lock hooks, 0x92d74886
+      and 0x931447de). Xbox glyphs: 0x600 X, 0x601 A, 0x602 B, 0x603 Y
+      (coloured), 0x61d-0x620 X, A, B, Y (grey), 0x604 LB, 0x605 RB, 0x606
+      LT, 0x607 RT, 0x608 Back, 0x609 Start; 0x60a-0x63d (D-pad, sticks) are
+      generic and kept. Their places are in tools/buttons/glyph_boxes.json.
+    - tools/buttons/make_button_icons.py draws the PlayStation and Nintendo
+      pictures (Pillow, Poppins Bold from
+      /usr/share/fonts/truetype/google-fonts) and writes
+      ASMReborn/data/ButtonIcons.asmricons:
+        python3 tools/buttons/make_button_icons.py ../ASMReborn/data/ButtonIcons.asmricons [preview folder]
+    - SetTexture of a font texture binds a managed A8R8G8B8 copy: the font
+      decoded, each button glyph replaced by the picture of the pad's button
+      that does that button's job (input.cpp PadMap) in the pad's style
+      (g_padStyle: SDL_GameControllerGetType, PS3/4/5 PlayStation,
+      Switch Pro / Joy-Con Nintendo, else Xbox; the Xbox pictures are the
+      font's own), fitted into the glyph's box, then alpha-weighted box
+      filter levels. A few copies per font are cached by style and map; the
+      game's own texture is bound for an Xbox pad with the default layout.
+
+  Controller buttons (1.11, input.cpp, Settings > CONTROLLER):
+    - The XInputGetState wrapper builds each of the game's nine buttons (A,
+      B, X, Y, LB, RB, LT, RT, Back) from the pad's button that does its job
+      (ini [Controller] mapA..mapBack, Swap A and B folded in); a trigger
+      counts past XINPUT_GAMEPAD_TRIGGER_THRESHOLD, a button gives a trigger
+      255. XInputGetKeystroke events of an XInput pad are translated the
+      same way; the SDL pads' events are made from the mapped state. The
+      game's own pad bindings (in the save, next to the keyboard's) are not
+      changed, so everything that reads the pad, menus included, follows.
+    - nativemenu.cpp's CONTROLLER page: each row shows a fixed glyph string
+      (ASMR_PAD_A.. = U+0601..), drawn by buttons.cpp as the button that
+      does that job now. Left / right swaps with the owner as it was when
+      the row was first changed (PadMapSet / PadMapCommit). The selected
+      row's value keeps the white text colour (its "off" animation) so the
+      picture keeps its colours on the white brush.
+    - The keyboard / mouse keys are the game's own feature (CONTROLS SCHEME,
+      KEYBOARD/MOUSE page); its bindings are 0x70-byte records of four
+      0x1c-byte bindings {device 1 pad / 2 keyboard / 3 mouse, code, ...,
+      flags} in the save (asm_save.fpop from 0xe398: keyboard records
+      first, then the pad's), keyboard codes 0x0a-0x23 A-Z.
+    - Debug: dbgPadTest=1 lets Ctrl+Shift+1 / 2 / 3 plug in a DualSense, a
+      Switch Pro or an Xbox-style pad made in SDL (Ctrl+Shift+0 unplugs);
+      the debug pad keys (N, M, Y, H, U, O, G, T, I/K/J/L, 1-4) press its
+      buttons, and these keys, Ctrl, Shift and 0-3 are hidden from the game.
+      dbgPadStyle=1/2/3 forces Xbox / PlayStation / Nintendo prompts.

@@ -10,7 +10,9 @@
  "row4_options": "ASMReborn_Row_Brightness_Options",
  "titles": [
   "ASMReborn_Video_Title",
-  "ASMReborn_Graphics_Title"
+  "ASMReborn_Graphics_Title",
+  "ASMReborn_Controller_Title"
  ],
- "settings_raise_z": 0.0
+ "settings_raise_z": 0.0,
+ "tab_lift_z": 0.08
 }
