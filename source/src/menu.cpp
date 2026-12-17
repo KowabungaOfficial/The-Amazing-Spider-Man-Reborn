@@ -366,6 +366,8 @@ static void TabGraphics() {
     SliderF("Shadow smoothing width", &g_cfg.shadowAAWidth, 0.5f, 3.f, "%.1f texels", "How far the lookups move. More is smoother and softer.");
     Check("Shadow bias follows resolution", &g_cfg.shadowBiasFix,
           "With shadow maps above 2048 the game's shadow bias shrinks, and faces and clothes start shadowing themselves: small hard-edged marks and thin streaks. This gives characters the bias the game was tuned for (the level keeps the game's own, so walls still block light at their foot). Applies at once.");
+    Check("Keep the lab light in the lab", &g_cfg.lightLeakFix,
+          "Oscorp's BioDome lab light (chapter 1) shone through the walls into the corridors around the lab, with the robot's shadow moving in it: its shadows leave out the walls. This keeps that light to the lab. Applies at once.");
     Check("Lamp shadow edge fix", &g_cfg.shadowEdgeFix,
           "Some lamps leak a thin line of light past the edge of a door frame (the diagonal line on the BIOLAB doors in Oscorp). This keeps the frame's shadow going to the edge of the lamp's beam. Applies at once.");
 

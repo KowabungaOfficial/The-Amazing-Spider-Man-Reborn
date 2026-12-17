@@ -18,7 +18,7 @@ static const Field kFields[] = {
     FI("Graphics", motionBlur), FI("Graphics", bloom), FI("Graphics", heat), FI("Graphics", halo),
     FI("Graphics", particles), FI("Graphics", lightShafts), FI("Graphics", godRays),
     FI("Graphics", shadowDetail), FI("Graphics", ssao), FI("Graphics", drawDistance),
-    FI("Graphics", cityLife), FI("Graphics", shadowNoPCF), FI("Graphics", shadowRes), FI("Graphics", shadowBiasFix), FI("Graphics", shadowEdgeFix), FI("Menu", menuHoverTabs), FI("Graphics", lensFlare), FI("Graphics", shadowPerLight), FI("Graphics", shadowTapFix), FI("Graphics", shadowFullBoxes), FI("Graphics", shadowAA), FF("Graphics", shadowAAWidth),
+    FI("Graphics", cityLife), FI("Graphics", shadowNoPCF), FI("Graphics", shadowRes), FI("Graphics", shadowBiasFix), FI("Graphics", shadowEdgeFix), FI("Graphics", lightLeakFix), FI("Menu", menuHoverTabs), FI("Graphics", lensFlare), FI("Graphics", shadowPerLight), FI("Graphics", shadowTapFix), FI("Graphics", shadowFullBoxes), FI("Graphics", shadowAA), FF("Graphics", shadowAAWidth),
     FI("PostFX", pfxEnabled), FI("PostFX", pfxPreset), FI("PostFX", fxaa), FI("PostFX", taa), FF("PostFX", taaSharp), FI("PostFX", taaStrength),
     FF("PostFX", lumaClamp), FF("PostFX", chroma), FI("PostFX", chromaOn), FI("PostFX", vignetteOn), FI("PostFX", bloomFx), FF("PostFX", bloomAmount),
     FF("PostFX", bloomThreshold), FF("PostFX", bloomRadius), FF("PostFX", exposure),

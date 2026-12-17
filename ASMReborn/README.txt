@@ -61,8 +61,21 @@ NEW IN 1.09
   is what keeps the marks 1.07 fixed away; the level gets the amount the
   game itself gives it at the shadow resolution you chose. Checked in the
   lab, the lab corridor and the Rhino corridor, and on Gwen's face and hair.
-  The teal light in the corridors near the lab is the game's own: lamps
-  placed in the corridors themselves, without shadows, as without the mod.
+- Lab light through the corridor walls in Oscorp (chapter 1): the BioDome
+  lab's big teal light reached 25 m from its lamp, through the walls into
+  the corridors around the lab. Where the Rhino is led past it lit the
+  pillar and the floor along the right-hand wall, with the robot's shadow
+  moving in it. The game does this without the mod too: that light's
+  shadows come from the lab's own props (the robot, desks, people), and the
+  walls around the lab are left out of them. The mod now fades that one
+  light out between 8 and 13 m from its lamp: the lab itself (about 10.5 m
+  from the lamp at its windows) keeps its light, and the corridors are lit
+  by their own lamps only. Checked in the Rhino corridor (the pillar and
+  floor are as with that light off) and looking into the lab through its
+  big window (the robot and the lab look the same; the lab's far wall is a
+  little dimmer, and the room you look in from loses the teal wash it got
+  through its walls). On by default; "Keep the lab light in the lab" in the
+  F1 menu (Graphics) or lightLeakFix=0 in ASMReborn.ini turns it off.
 - Thin line of light on the BIOLAB doors in Oscorp (chapter 1, where the man
   in the suit comes out of a doorway towards Gwen): a diagonal line of light
   ran across the left door. The game draws it without the mod too. The lamp

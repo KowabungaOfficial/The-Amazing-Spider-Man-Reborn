@@ -420,7 +420,7 @@ IDirect3DPixelShader9* PostFxCompileGamePS(IDirect3DDevice9* dev, const std::str
 }
 
 // Debug (light dump, F3): a picture of one light's part of the shadow map. Each pixel holds the depth stored there
-// (found by halving the range 16 times with the shadow map's own depth compare), 16 bits in red (high) and green.
+// (found by halving the range 24 times with the shadow map's own depth compare), 24 bits in red (high), green, blue.
 void LdSaveSurfNoCrop(IDirect3DDevice9* d, IDirect3DSurface9* s, const char* name);
 void PostFxShadowView(IDirect3DDevice9* dev, IDirect3DBaseTexture9* atlas, const float box[4], const char* name) {
     static IDirect3DPixelShader9* ps = nullptr; static IDirect3DVertexShader9* vs = nullptr; static bool tried = false;
@@ -437,14 +437,15 @@ float4 box : register(c0);
 float4 main(float2 t : TEXCOORD0) : COLOR0 {
     float2 uv = box.xy + t * (box.zw - box.xy);
     float lo = 0, hi = 1;
-    [unroll] for (int i = 0; i < 16; i++) {
+    [unroll] for (int i = 0; i < 24; i++) {
         float mid = 0.5 * (lo + hi);
         float s = tex2Dproj(sm, float4(uv, mid, 1)).r;   // 1 when mid is nearer than the stored depth
         if (s > 0.5) lo = mid; else hi = mid;
     }
-    float d = 0.5 * (lo + hi) * 65535.0;
-    float h = floor(d / 256.0);
-    return float4(h / 255.0, (d - h * 256.0) / 255.0, 0, 1);
+    float d = lo * 16777215.0;                            // 24 bits: red high, green, blue low
+    float h = floor(d / 65536.0); d -= h * 65536.0;
+    float m = floor(d / 256.0); d -= m * 256.0;
+    return float4(h / 255.0, m / 255.0, d / 255.0, 1);
 }
 )", "ps_3_0");
         if (b) { dev->CreatePixelShader((DWORD*)b->Ptr(), &ps); b->Release(); }

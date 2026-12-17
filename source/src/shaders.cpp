@@ -165,8 +165,8 @@ static ShaderInfo s_curInfo;
 struct SweepStep { int fx, pcf, bias, shfix; float aa; int edge; const char* name; };
 extern int g_shFixDbg, g_edgeFixDbg; extern float g_shadowAAWidthDbg;
 static const SweepStep kSweep[] = {
-    {0, 0, 0, 0, -1.f, -1, "normal"}, {0, 0, 7, 0, -1.f, -1, "1.09 slope bias (level as characters)"},
-    {0, 0, 5, 0, -1.f, -1, "game's shadow bias (slope not scaled)"}, {0, 0, 0, 0, -1.f, -1, "normal again"}};
+    {0, 0, 0, 0, -1.f, -1, "normal (lab light kept in the lab)"}, {11, 0, 0, 0, -1.f, -1, "lab light reach: the game's"},
+    {9, 0, 0, 0, -1.f, -1, "lab light (ps 9403e270) off"}, {0, 0, 0, 0, -1.f, -1, "normal again"}};
 int FxSweepCount() { return (int)(sizeof(kSweep) / sizeof(kSweep[0])); }
 const char* FxSweepSet(int i) {
     if (i < 0 || i >= FxSweepCount()) { s_fxTest = 0; s_pcfStep = 0; s_biasStep = 0; g_shFixDbg = 0; g_shadowAAWidthDbg = -1.f; g_edgeFixDbg = -1; return "done"; }
@@ -304,6 +304,7 @@ static float s_vsC[256][4];
 static bool s_ldVpNew = false;              // light dump: a new shadow viewport, log its first draw
 static IDirect3DBaseTexture9* s_texS[4];     // textures on stages 0..3
 static IDirect3DSurface9* s_ldPre = nullptr; static bool s_ldAfter = false, s_ldMaskSaved = false; static char s_ldName[32];
+static bool s_ldAllViews = true;               // light dump: shadow views of every lamp (not only area lights)
 static int s_ldLightN = 0, s_ldViews = 0, s_ldSeq = 0;   // light dump: lights and shadow views saved, draws logged
 static bool s_ldNoShadowPass = false;           // light dump: the armed draw has no shadow to take away
 bool g_ldWantDepth = false;                  // light dump: save the scene depth when the frame is done (postfx)
@@ -774,6 +775,8 @@ struct FxTest {
             o_SetPSF(d, 79, v, 1); aref = true;
         }
         if (!s_fxTest) return;
+        if (s_fxTest == 9) { skip = s_curInfo.hash == 0x9403e270u; return; }   // the BioDome lab's big teal light off
+        if (s_fxTest == 11) return;   // the lab light with the game's reach (LabLight below)
         uint32_t want = 0;
         if ((s_fxTest == 1 || s_fxTest == 4) && s_curInfo.ssaoBool >= 0) want |= 1u << s_curInfo.ssaoBool;
         if (s_fxTest == 2) want |= s_curInfo.sunShadowBools;
@@ -843,6 +846,8 @@ static void SaveSurfRaw(IDirect3DDevice9* d, IDirect3DSurface9* src, const char*
     if (rt) rt->Release();
 }
 static bool IsAreaFrustum(const float* z, const float* w);
+static bool IsPersp(const float* z, const float* w, float minNear);
+static bool IsPerspFrustum(const float* z, const float* w) { return IsPersp(z, w, 0.f); }
 static void LightLogDraw(IDirect3DDevice9* d) {
     if (s_shLog != 2) return;
     char b[3200]; int n = 0;
@@ -882,9 +887,9 @@ static void LightLogDraw(IDirect3DDevice9* d) {
     n += snprintf(b + n, sizeof(b) - n, "LD %s ps=%08x vs=%08x rt=%p vp(%lu %lu %lu %lu) s0=%p s1=%p s2=%p b%d%d%d%d%d%d", mask ? "mask" : ulight ? "ulight" : "light",
                   s_curInfo.hash, s_curVsInfo.hash, (void*)rt, vp.X, vp.Y, vp.Width, vp.Height, (void*)s_texS[0], (void*)s_texS[1], (void*)s_texS[2],
                   s_psB[0], s_psB[1], s_psB[2], s_psB[3], s_psB[4], s_psB[5]);
-    if (mask && IsAreaFrustum(s_psC[140], s_psC[141])) {
+    if (mask && (s_ldAllViews ? IsPerspFrustum(s_psC[140], s_psC[141]) : IsAreaFrustum(s_psC[140], s_psC[141]))) {
         int idx = (int)s_psC[142][0];
-        if (s_ldViews < 4 && idx >= 0 && idx < 4) {
+        if (s_ldViews < 8 && idx >= 0 && idx < 4) {
             float v[4]; memcpy(v, s_psC[65 + idx], 16);
             if (ShadowFullBoxes()) BoxExpand(v);
             float box[4] = {v[2] - v[0], v[3] + v[1], v[2] + v[0], v[3] - v[1]};
@@ -943,7 +948,8 @@ template <class F> static void LightDumpAfter(IDirect3DDevice9* d, F draw) {
 }
 // z: the projection's depth row, w: its w row (row . position). True for a perspective frustum whose near plane is at
 // least a metre from its apex (an area light: the near plane is the light's rectangle). Light dump only.
-static bool IsAreaFrustum(const float* z, const float* w) {
+static bool IsAreaFrustum(const float* z, const float* w) { return IsPersp(z, w, 1.f); }
+static bool IsPersp(const float* z, const float* w, float minNear) {
     float ww = w[0] * w[0] + w[1] * w[1] + w[2] * w[2];
     if (ww < 0.25f) return false;   // not a perspective projection (the sun's cascades)
     int i = fabsf(w[0]) > fabsf(w[1]) ? 0 : 1; if (fabsf(w[2]) > fabsf(w[i])) i = 2;
@@ -951,7 +957,7 @@ static bool IsAreaFrustum(const float* z, const float* w) {
     for (int j = 0; j < 3; ++j) if (fabsf(z[j] - k * w[j]) > 1e-3f * (fabsf(z[j]) + 1e-2f)) return false;
     if (!(k > 1.00001f)) return false;
     float c = z[3] - k * w[3], nw = -c / k;   // near plane, in w's units
-    return nw / sqrtf(ww) >= 1.f;
+    return nw / sqrtf(ww) >= minNear;
 }
 // Lamp shadow edges. A shadowed lamp (a spot, or a lit doorway or window) sees the world through a square: its
 // shadow map holds, for each direction in that square, how far its light gets. The square is just big enough for the
@@ -1033,10 +1039,33 @@ struct EdgeGuard {
     }
     ~EdgeGuard() { if (set) o_SetPS(d, (IDirect3DPixelShader9*)s_curPs); }
 };
+// The BioDome lab's light (Oscorp, chapter 1). The lab is lit by one big teal lamp at its centre (the omni shadow
+// shader 9403e270, reach 25 m). Its shadows come from the lab's own props only (the robot, desks, people): the walls
+// around the lab are not drawn into its shadow views, so its light went on through them into the corridors around the
+// lab, up to 25 m away: a teal wash on their floors and walls, brightest on the pillar and the floor along the wall
+// where the Rhino is led past, with the robot's moving shadow in it. The lab itself reaches about 10.5 m from the
+// lamp (measured from the corridors, through its windows); the nearest corridor floor is 12.8 m away and the Rhino
+// corridor 15 m. The lamp is kept to its lab: its fade-out (the game's: full to 5 m, none at 25 m) is redrawn as full
+// to 8 m and none at 13 m, so the lab keeps its light and the corridors keep only their own lamps.
+int g_leakFixDbg = -1;                     // debug: -1 setting, 0 off, 1 on
+static bool LeakFixOn() { return g_leakFixDbg >= 0 ? g_leakFixDbg != 0 : g_cfg.lightLeakFix != 0; }
+struct LabLight {
+    IDirect3DDevice9* d; bool set = false;
+    explicit LabLight(IDirect3DDevice9* dev) : d(dev) {
+        if (s_curInfo.hash != 0x9403e270u || s_fxTest == 11 || !LeakFixOn()) return;
+        const float* col = s_psC[140];
+        if (fabsf(col[0] - 2.509804f) > 0.01f || fabsf(col[1] - 8.862745f) > 0.01f || fabsf(col[2] - 10.f) > 0.01f) return;
+        if (fabsf(s_vsC[4][3] - 93.528f) > 0.1f || fabsf(s_vsC[5][3] - 4.673f) > 0.1f || fabsf(s_vsC[6][3] - 26.395f) > 0.1f) return;
+        if (fabsf(s_psC[139][0] + 0.05f) > 1e-4f || fabsf(s_psC[139][1] - 1.25f) > 1e-4f) return;   // the game's own fade-out
+        float att[4] = {-0.2f, 2.6f, s_psC[139][2], s_psC[139][3]};   // 1 at 8 m, 0 at 13 m
+        o_SetPSF(d, 139, att, 1); set = true;
+    }
+    ~LabLight() { if (set) o_SetPSF(d, 139, s_psC[139], 1); }
+};
 static void BiasForDraw(IDirect3DDevice9* d);
-static HRESULT WINAPI Hk_DrawP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, UINT b) { NoteDraw(); BiasForDraw(d); ShadowLogDraw(); LightLogDraw(d); FlareLogDraw(); if (FlareSkip()) return D3D_OK; ShadowJit j(d); EdgeGuard eg(d); BokehOff g(d); FxTest x(d); if (x.skip) return D3D_OK; HRESULT hr = o_DrawP(d, t, a, b); LightDumpAfter(d, [&] { o_DrawP(d, t, a, b); }); return hr; }
-static HRESULT WINAPI Hk_DrawIP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, INT a, UINT b, UINT c, UINT e, UINT f) { NoteDraw(); BiasForDraw(d); ShadowLogDraw(); LightLogDraw(d); FlareLogDraw(); if (FlareSkip()) return D3D_OK; ShadowJit j(d); EdgeGuard eg(d); BokehOff g(d); FxTest x(d); if (x.skip) return D3D_OK; HRESULT hr = o_DrawIP(d, t, a, b, c, e, f); LightDumpAfter(d, [&] { o_DrawIP(d, t, a, b, c, e, f); }); return hr; }
-static HRESULT WINAPI Hk_DrawPUP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, const void* b, UINT c) { NoteDraw(); BiasForDraw(d); ShadowLogDraw(); LightLogDraw(d); FlareLogDraw(); if (FlareSkip()) return D3D_OK; ShadowJit j(d); EdgeGuard eg(d); BokehOff g(d); FxTest x(d); if (x.skip) return D3D_OK; HRESULT hr = o_DrawPUP(d, t, a, b, c); LightDumpAfter(d, [&] { o_DrawPUP(d, t, a, b, c); }); return hr; }
+static HRESULT WINAPI Hk_DrawP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, UINT b) { NoteDraw(); BiasForDraw(d); ShadowLogDraw(); LightLogDraw(d); FlareLogDraw(); if (FlareSkip()) return D3D_OK; ShadowJit j(d); EdgeGuard eg(d); LabLight ll(d); BokehOff g(d); FxTest x(d); if (x.skip) return D3D_OK; HRESULT hr = o_DrawP(d, t, a, b); LightDumpAfter(d, [&] { o_DrawP(d, t, a, b); }); return hr; }
+static HRESULT WINAPI Hk_DrawIP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, INT a, UINT b, UINT c, UINT e, UINT f) { NoteDraw(); BiasForDraw(d); ShadowLogDraw(); LightLogDraw(d); FlareLogDraw(); if (FlareSkip()) return D3D_OK; ShadowJit j(d); EdgeGuard eg(d); LabLight ll(d); BokehOff g(d); FxTest x(d); if (x.skip) return D3D_OK; HRESULT hr = o_DrawIP(d, t, a, b, c, e, f); LightDumpAfter(d, [&] { o_DrawIP(d, t, a, b, c, e, f); }); return hr; }
+static HRESULT WINAPI Hk_DrawPUP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, const void* b, UINT c) { NoteDraw(); BiasForDraw(d); ShadowLogDraw(); LightLogDraw(d); FlareLogDraw(); if (FlareSkip()) return D3D_OK; ShadowJit j(d); EdgeGuard eg(d); LabLight ll(d); BokehOff g(d); FxTest x(d); if (x.skip) return D3D_OK; HRESULT hr = o_DrawPUP(d, t, a, b, c); LightDumpAfter(d, [&] { o_DrawPUP(d, t, a, b, c); }); return hr; }
 static DWORD ScaleBias(DWORD v, bool slope, bool skinned);
 static bool s_biasSkinned = false;          // the slope bias last sent was the characters' amount
 static HRESULT WINAPI Hk_SetRS(IDirect3DDevice9* d, D3DRENDERSTATETYPE s, DWORD v) {

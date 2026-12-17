@@ -107,7 +107,8 @@ Features
   light has a quarter of it). Sharp character shadows: every shadowed light uses its whole part of the shadow map (the
   game used a quarter or half of it for most lights), so shadows cast onto characters have 2 to 4 times the detail. Shadow smoothing: anti-aliased shadow edges with TAA. The shadow bias follows the resolution, so
   faces and clothes don't shadow themselves (characters get the bias the game was tuned for, the level keeps its own), and walls still block the light behind them and at their foot. Lamps no longer leak a thin line
-  of light past the edge of a door frame (the BIOLAB doors in Oscorp).
+  of light past the edge of a door frame (the BIOLAB doors in Oscorp), and the BioDome lab's light no longer shines
+  through the walls into the corridors around the lab (with the robot's shadow moving in it).
 - **Graphics options in the game's own menu:** every launcher option, the presets, and beyond: 16x texture filtering,
   sharper level of detail, a lens flare switch (the streak lines and star flares on lights). Depth of field off now
   really is off, and bloom, depth of field and heat haze switch instantly.
