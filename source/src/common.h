@@ -16,7 +16,7 @@
 #include <vector>
 
 #define ASMR_NAME    "Amazing Spider-Man Reborn"
-#define ASMR_VERSION "1.09"
+#define ASMR_VERSION "1.10"
 
 // ---------------------------------------------------------------- logging
 void Log(const char* fmt, ...);
@@ -39,7 +39,7 @@ struct Settings {
     int displayMode   = DM_FULLSCREEN;
     int renderScale   = 100;   // percent of the resolution the game renders at (50..200); not 100 runs borderless
     int vsync         = 1;
-    int aspect        = 4;     // 0 5:4, 1 4:3, 2 16:10, 3 16:9, 4 auto (matches resolution)
+    int aspect        = 4;     // 0 5:4, 1 4:3, 2 16:10, 3 16:9, 4 auto (matches resolution), 5 21:9, 6 32:9
     // frame rate / camera
     int   fpsCap      = 0;     // 0 = match refresh rate
     int   showFps     = 0;
@@ -48,9 +48,13 @@ struct Settings {
     int   menuHoverTabs = 1;     // Settings screen: hovering a tab's rows enters it, hovering a title leaves the rows
     int   fovLockCutscenes = 1; // keep the game's own FOV while a story cutscene plays
     float fovBaseV    = 0.f;   // 0 = the game's own 45 degree standard camera; otherwise a custom reference
+    int   camCenter   = 1;     // the camera turning back behind Spider-Man on foot: 0 off, 1 at half the game's speed, 2 the game's speed
+    int   camCombatCenter = 1; // the camera turning back in fights (the game's own speed): 1 on, 0 off
+    int   camStandZoom = 1;    // 1 the game's (the camera moves in when Spider-Man stands still), 0 the same distance standing as running
     // game graphics (written to the registry for the engine)
     int preset        = 4;     // 0..4, 5 = custom
-    int aa            = 3;     // 0 off, 1 FXAA low, 3 FXAA high
+    int aa            = 3;     // the game's own anti-aliasing (registry): kept at 3 (FXAA high) so the game draws its FXAA pass
+    int aaMode        = 6;     // what that pass draws: 0 off, 1 FXAA, 2..5 SMAA low / medium / high / ultra, 6 FXAA Ultra (default)
     int aniso         = 16;
     int dof           = 1;
     int motionBlur    = 1;
@@ -68,18 +72,17 @@ struct Settings {
     int shadowTapFix  = 1;     // lit materials' shadow filter: 0 game's (one tap), 1 four taps, strength kept, 2 four taps, full strength
     int shadowPerLight = 1;    // with shadowFullBoxes: the shadow map twice shadowRes, so each light's shadow is shadowRes
     int shadowFullBoxes = 1;   // every shadowed light uses its whole quarter of the shadow map
-    int shadowAA      = 1;     // with TAA: move shadow lookups by a sub-texel amount each frame (smooth shadow edges)
-    float shadowAAWidth = 1.5f; // how far, in shadow-map texels
-    int shadowBiasFix = 1;     // scale the shadow-pass depth bias with the shadow map size (no self-shadow patches)
+    int shadowBiasFix = 1;     // characters get the shadow slope bias the game was tuned for at 2048 (no self-shadow patches)
+    int screenFxFit  = 1;      // the Web Rush view (inside the mask) drawn with the game's own FOV, filling wide screens
+    int webRushOverlay = 1;    // the Web Rush view (tinted mask and lenses) shown
+    int hudEdges     = 1;      // on a screen wider than 16:9: the HUD's side pieces at the screen's edges (0: in the middle 16:9)
+    int lightLeakFix = 1;      // the BioDome lab's light stays in the lab (its shadows leave out the walls)
+    int shadowEdgeFix = 1;     // lamps: a door frame at the edge of a lamp's shadow view also shadows the last sliver (no thin light lines)
     int shadowRes     = 0;     // 0 = the game's size for the shadow quality, else 1024 / 2048 / 4096 / 8192
     // post-processing
     int   pfxEnabled  = 1;
     int   pfxPreset   = 1;
-    int   fxaa        = 0;
     float sharpen     = 0.35f;
-    int   taa         = 0;     // temporal anti-aliasing (post-processing)
-    float taaSharp    = 0.5f;  // sharpening after TAA, 0..1
-    int   taaStrength = 1;     // 0 normal (1.06), 1 strong, 2 very strong: how much past frames count while still
     float chroma      = 0.0f;
     int   chromaOn    = 1;     // master switch for chromatic aberration
     int   vignetteOn  = 1;     // master switch for the vignette
@@ -188,6 +191,7 @@ int  RunDisplayMode();       // the display mode of this session (render scale o
 void RunDisplayModeLatch();
 void ShadersInstall(IDirect3DDevice9* dev);
 void ShadersFrame();
+void ShadersPresent();
 void IntroFilesFrame();
 extern volatile LONG g_gamePolls;     // controller polls by the game loop (a heartbeat)
 extern volatile DWORD g_gameThread;   // the game loop thread (polls the controller, runs the cameras)
@@ -199,20 +203,20 @@ void  FovUseCurrentAsDefault();
 void  FovResetDefault();
 extern bool g_patchFps, g_patchFov;
 extern float g_aspect;           // backbuffer aspect
+extern int g_aspectApplied;      // the aspect choice the game was started with (registry written)
+float CameraShape();             // the shape the game's cameras use (its aspect table)
 extern int   g_bbW, g_bbH;        // backbuffer size
-// Temporal anti-aliasing: the main camera of each frame, written by the game's render view setup on the game
-// thread and read at Present on the render thread, which shows a frame while the next one is being set up.
-struct TaaFrame { double V[16], P[16]; float jx, jy; uint32_t seq; int viewKind; int64_t t; };
-// The camera of the frame being presented now (render thread), and the newest one set up (game thread).
-bool TaaFrameForPresent(TaaFrame* out, TaaFrame* newest);
-void TaaPresentReturned();
-// Debug only (dbgTaaKeys): F9 cycles g_taaTest (0 normal, 1 the 1.04 TAA shader, 2 TAA off, 3 TAA without
-// jitter, 4/5 large x/y test offsets to check which camera belongs to which frame); F8 captures 12 frames.
-extern int g_taaTest;
+void PresentReturned();                // render thread: a Present has returned (speed probe)
+// Debug only (dbgTaaKeys): F8 captures frames to ASMReborn\cap_*.raw.
 void PostFxCaptureStart(bool plain = false);
 void PostFxCapture(IDirect3DDevice9* dev);
-void  TaaCaptureDepth(IDirect3DTexture9* t, UINT w, UINT h);
-void  TaaDeviceLost();
+// Anti-aliasing in the game's own FXAA pass (before the HUD): called by the draw hooks at the game's FXAA draw;
+// true when the mod drew the pass itself (SMAA, or a plain copy with anti-aliasing off).
+bool PostFxGameAa(IDirect3DDevice9* dev);
+void PostFxAaBeforeUi(IDirect3DDevice9* dev);   // the first HUD or menu draw of a frame
+void PostFxAaPresent(IDirect3DDevice9* dev);    // Present: a frame without one
+extern bool g_aaDone;
+extern volatile bool g_modDraw;        // the mod draws its own pass in the game's frame: hooks pass calls on
 
 // ---------------------------------------------------------------- d3d
 IDirect3D9* WINAPI RealCreate9(UINT sdk);

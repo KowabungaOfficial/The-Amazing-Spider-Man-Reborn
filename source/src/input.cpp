@@ -214,9 +214,10 @@ static void SdlFrame() {
 }
 
 // Debug (dbgVirtualPad=1): a controller in slot 1 driven by the keyboard, for testing controller paths without
-// one. I/K/J/L D-pad, N A, M B, Y X, H Y, U LB, O RB, T Start, G Back, 1/2 left stick left/right, 3/4 up/down.
+// one. I/K/J/L D-pad, N A, M B, Y X, H Y, U LB, O RB, T Start, G Back, 1/2 left stick left/right, 3/4 up/down,
+// 5/6 right stick left/right.
 // These keys are hidden from the game's own keyboard reads while it is on.
-struct VKey { int vk; BYTE dik; WORD btn; int lx, ly; };
+struct VKey { int vk; BYTE dik; WORD btn; int lx, ly, rx = 0; };
 static const VKey kVPad[] = {
     {'I', DIK_I, XINPUT_GAMEPAD_DPAD_UP, 0, 0}, {'K', DIK_K, XINPUT_GAMEPAD_DPAD_DOWN, 0, 0},
     {'J', DIK_J, XINPUT_GAMEPAD_DPAD_LEFT, 0, 0}, {'L', DIK_L, XINPUT_GAMEPAD_DPAD_RIGHT, 0, 0},
@@ -224,14 +225,21 @@ static const VKey kVPad[] = {
     {'Y', DIK_Y, XINPUT_GAMEPAD_X, 0, 0}, {'H', DIK_H, XINPUT_GAMEPAD_Y, 0, 0},
     {'U', DIK_U, XINPUT_GAMEPAD_LEFT_SHOULDER, 0, 0}, {'O', DIK_O, XINPUT_GAMEPAD_RIGHT_SHOULDER, 0, 0},
     {'T', DIK_T, XINPUT_GAMEPAD_START, 0, 0}, {'G', DIK_G, XINPUT_GAMEPAD_BACK, 0, 0},
-    {'1', DIK_1, 0, -32000, 0}, {'2', DIK_2, 0, 32000, 0}, {'3', DIK_3, 0, 0, 32000}, {'4', DIK_4, 0, 0, -32000}};
+    {'1', DIK_1, 0, -32000, 0}, {'2', DIK_2, 0, 32000, 0}, {'3', DIK_3, 0, 0, 32000}, {'4', DIK_4, 0, 0, -32000},
+    {'5', DIK_5, 0, 0, 0, -32000}, {'6', DIK_6, 0, 0, 0, 32000}};   // 5 / 6: right stick left / right (camera)
 static bool VirtualPad(XINPUT_GAMEPAD& g) {
     if (!g_cfg.dbgVirtualPad) return false;
+    static bool rbLatch = false, ctrlO = false;   // Ctrl+O: RB held until Ctrl+O again (Web Rush while other keys are used)
+    bool k = (GetAsyncKeyState(VK_CONTROL) & 0x8000) && (GetAsyncKeyState('O') & 0x8000);
+    if (k && !ctrlO) { rbLatch = !rbLatch; Log("Virtual pad: RB %s", rbLatch ? "held" : "released"); }
+    ctrlO = k;
+    if (rbLatch) g.wButtons |= XINPUT_GAMEPAD_RIGHT_SHOULDER;
     for (const VKey& k : kVPad)
         if (GetAsyncKeyState(k.vk) & 0x8000) {
             g.wButtons |= k.btn;
             if (k.lx) g.sThumbLX = (SHORT)k.lx;
             if (k.ly) g.sThumbLY = (SHORT)k.ly;
+            if (k.rx) g.sThumbRX = (SHORT)k.rx;
         }
     return true;
 }

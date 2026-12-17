@@ -1,4 +1,4 @@
-Amazing Spider-Man Reborn 1.09
+Amazing Spider-Man Reborn 1.10
 ==============================
 
 Modern PC fixes and options for The Amazing Spider-Man (2012, Beenox).
@@ -9,6 +9,144 @@ keyboard or mouse. The video and graphics settings are also in the game's
 own Settings menu, in two new tabs (VIDEO and GRAPHICS), in all six of the
 game's languages.
 
+
+NEW IN 1.10
+-----------
+- Anti-aliasing: SMAA in place of TAA (VIDEO tab: ANTI-ALIASING, and the F1
+  menu, Graphics). TAA is gone, with its sharpness and strength rows, the
+  shadow smoothing that only worked with it and its camera jitter. Choices:
+  OFF, FXAA, FXAA ULTRA (the new default, below), SMAA LOW, SMAA MEDIUM,
+  SMAA HIGH, SMAA ULTRA, and SMAA ULTRA with supersampling: SMAA + SSAA 2X
+  (render scale 140%) and SMAA + SSAA 4X (render scale 200%; the
+  supersampling ones need a restart, the others apply at once). SMAA
+  (Subpixel Morphological Anti-Aliasing, by Jorge Jimenez and others; its
+  reference shaders, MIT license) finds each edge and blends along its
+  shape, so the stair-steps go while textures keep their detail: no blur, no
+  ghosting, no shimmer from a moving camera. It runs where the game meant to
+  smooth edges: after the game's own effects and before the HUD, so text,
+  icons and menus are not touched. (The game has an FXAA pass for that
+  place, but in testing it never drew it; the mod's anti-aliasing goes there
+  instead, and FXAA is the mod's own.) Measured at 7680x4320 in the Oscorp
+  corridor: the door and window edges that show steps with anti-aliasing off
+  are smooth with SMAA Ultra, which also leaves fewer steps than FXAA.
+- FXAA ULTRA, a second, stronger FXAA and the new default anti-aliasing
+  (VIDEO tab: ANTI-ALIASING, and the F1 menu, Graphics); the FXAA choice is
+  unchanged. It is FXAA's full algorithm (FXAA 3.11 quality) set stricter
+  than FXAA's best preset: it smooths an edge whose contrast is a sixteenth
+  of the local brightness (FXAA's default is a sixth), so faint edges in
+  dark rooms are caught too, and follows each edge about 43 pixels each way
+  (FXAA's best preset: about 26), so long, nearly flat edges like window
+  sills, rooftops and railings lose their steps. Then it sharpens the
+  picture everywhere but on the edges it smoothed (contrast-adaptive
+  sharpening, after AMD's FidelityFX CAS), so textures keep the crispness
+  FXAA's blending takes away. Measured at 7680x4320 in the Oscorp corridor:
+  the long window and door edges that keep their steps with FXAA are smooth,
+  close to SMAA Ultra, and texture detail is as crisp as with FXAA. Settings
+  from an earlier version get FXAA ULTRA.
+- Camera auto-centering (VIDEO tab: CAMERA AUTO-CENTER, and the F1 menu,
+  Performance & FOV): on foot the camera turns back behind Spider-Man as
+  he runs. SLOW (the new default) turns it at half the game's speed, so it
+  takes twice as long; NORMAL is the game's; OFF leaves the camera where
+  you point it. Measured: about 95 degrees a second in the game, about 45
+  with SLOW, none with OFF.
+- Auto-centering in fights (VIDEO tab: AUTO-CENTER IN FIGHTS; on by
+  default): in fights the camera keeps turning to follow the action at the
+  game's own speed, whatever CAMERA AUTO-CENTER is set to. OFF leaves it
+  where you point it in fights too.
+- Zoom in when standing (VIDEO tab: ZOOM IN WHEN STANDING; ON by default,
+  as in the game): the game moves the camera in close when Spider-Man
+  stops and back out when he walks or runs. OFF keeps it at the walking
+  and running distance all the time, so standing still looks the same as
+  moving. The camera options take effect the next time the camera changes
+  (a jump, a landing, a fight). They are camCenter, camCombatCenter and
+  camStandZoom in ASMReborn.ini.
+- Field of view after the main menu: after "Quit to main menu" and
+  Continue, the game's camera kept a flag the mod took for a menu camera,
+  so the field of view setting stopped applying until the game was
+  restarted. The world camera is now also known by a flag only it has.
+- HUD at the screen's edges on ultrawide (GRAPHICS tab: HUD AT SCREEN
+  EDGES, and the F1 menu; on by default), as in Iron Brigade Reborn. On a
+  screen wider than 16:9 the HUD's side pieces, such as the tutorial boxes,
+  move out to the screen's edges, each piece whole (its box, icon and
+  text). Pieces in the middle (button prompts) stay where they are, and
+  pieces the game already puts at the screen's edge (the phone) stay
+  there. Menus, Settings and loading screens stay in the middle 16:9. Off
+  keeps the whole HUD in the middle 16:9. On 16:9 and narrower screens
+  nothing changes. Checked in a 3440x1440 window: the tutorial box moves to
+  the right edge, the prompt and the phone stay, and the pause menu and
+  Settings are unchanged.
+- Web Rush view with a wider field of view or on an ultrawide screen:
+  holding Web Rush shows the world from inside Spider-Man's mask, a tint
+  with two eye holes and hex-patterned lenses. The game keeps that view
+  about 1.9 m in front of the camera, made for its own field of view on a
+  16:9 screen. With a wider field of view (the FOV setting goes up to 120)
+  or on an ultrawide screen its edges showed: hard edges, light strips
+  along the sides and the bottom, and the lenses shrunk into the middle of
+  the picture. The mod now draws it as the game would at its own field of
+  view, stretched across the width on screens wider than 16:9. Checked at
+  4K (16:9) with a field of view of 120 and in a 3440x1440 window. On by
+  default; "Fit the Web Rush overlay to the screen" in the F1 menu
+  (Graphics) or screenFxFit=0 in ASMReborn.ini turns it off.
+- Web Rush overlay switch (GRAPHICS tab: WEB RUSH OVERLAY, and the F1
+  menu): turns that mask view off. Web Rush then shows the world as it is,
+  with the game's Web Rush colours, the slow motion and the target markers.
+  webRushOverlay=0 in ASMReborn.ini.
+- Aspect ratio in the game's own Settings (VIDEO tab: ASPECT RATIO): AUTO,
+  5:4, 4:3, 16:10, 16:9, 21:9 and 32:9. AUTO follows the resolution, so
+  21:9, 32:9 and every other shape come out right; it is the choice for
+  nearly every screen. The others tell the game the screen has that shape
+  whatever the resolution (21:9 is 64:27, as 2560x1080): on a screen of
+  another shape the picture looks squeezed or stretched. Applies the next
+  time the game starts. The F1 menu (Display) has the same choices.
+- Light through walls in Oscorp: the lab lights showed through the walls
+  around the BioDome lab, so the robot's shadow appeared on the corridor
+  floor and walls outside the lab glass, and teal light lit the corridor
+  walls and door frames where the Rhino is led past. The cause was 1.07's
+  shadow bias fix: it scaled both parts of the game's shadow bias with the
+  shadow map size, but only the slope part depends on the map size (it is
+  counted in shadow-map pixels); the other part is a fixed depth offset,
+  and with 1.09's 16384 map it became 8 to 32 times the game's, enough to
+  reach through a wall. That part is now the game's own. Checked in the
+  same scenes against the game run without the mod, and on faces, which
+  still show none of the marks 1.07 fixed.
+- Lab light under the walls in Oscorp: walking past the BioDome lab (the
+  robot's lab), the lab's teal light got under the corridor walls and lit a
+  thin bright line along their foot (under the lab windows, and along the
+  walls of the corridor beyond). The cause was 1.07's shadow bias fix: the
+  slope part of the bias was made as large as the game's at a 2048 shadow
+  map for everything in the light's shadow, and walls seen almost edge-on
+  from the lab's light moved back far enough to let it through at the
+  bottom. Now only characters (faces, hair, clothes) get that amount, which
+  is what keeps the marks 1.07 fixed away; the level gets the amount the
+  game itself gives it at the shadow resolution you chose. Checked in the
+  lab, the lab corridor and the Rhino corridor, and on Gwen's face and hair.
+- Lab light through the corridor walls in Oscorp (chapter 1): the BioDome
+  lab's big teal light reached 25 m from its lamp, through the walls into
+  the corridors around the lab. Where the Rhino is led past it lit the
+  pillar and the floor along the right-hand wall, with the robot's shadow
+  moving in it. The game does this without the mod too: that light's
+  shadows come from the lab's own props (the robot, desks, people), and the
+  walls around the lab are left out of them. The mod now fades that one
+  light out between 8 and 13 m from its lamp: the lab itself (about 10.5 m
+  from the lamp at its windows) keeps its light, and the corridors are lit
+  by their own lamps only. Checked in the Rhino corridor (the pillar and
+  floor are as with that light off) and looking into the lab through its
+  big window (the robot and the lab look the same; the lab's far wall is a
+  little dimmer, and the room you look in from loses the teal wash it got
+  through its walls). On by default; "Keep the lab light in the lab" in the
+  F1 menu (Graphics) or lightLeakFix=0 in ASMReborn.ini turns it off.
+- Thin line of light on the BIOLAB doors in Oscorp (chapter 1, where the man
+  in the suit comes out of a doorway towards Gwen): a diagonal line of light
+  ran across the left door. The game draws it without the mod too. The lamp
+  in that doorway's room sees the world through a square, and the door
+  frame above the doorway runs along the square's top edge but not quite
+  parallel to it, so a sliver at the very edge had nothing in it and the
+  lamp's light got through as a line. The mod now draws these lamps'
+  shadows with one more check: in the outermost 3% of a lamp's square, a
+  point is also in shadow when something much nearer the lamp (a door
+  frame) is just inside the edge. Elsewhere the shadows are the game's own.
+  On by default; "Lamp shadow edge fix" in the F1 menu (Graphics) or
+  shadowEdgeFix=0 in ASMReborn.ini turns it off.
 
 NEW IN 1.09
 -----------
@@ -159,10 +297,17 @@ Renderer
 Display
   - Any resolution, including 4K and ultrawide, with the correct aspect
     ratio and field of view instead of a stretched picture
+  - Aspect ratio setting (VIDEO tab and F1): AUTO, 5:4, 4:3, 16:10, 16:9,
+    21:9 or 32:9
   - Ultrawide and other non-16:9 screens: menus, text, the HUD, loading
     screens and videos keep their 16:9 shape, centred, instead of being
     stretched to the screen's width (the game took its screen shape from
     the window it first opened, not from the picture)
+  - Ultrawide (21:9, 32:9): the HUD's side pieces sit at the screen's
+    edges (HUD AT SCREEN EDGES, GRAPHICS tab; off keeps them in the middle
+    16:9), menus and loading screens stay in the middle, the 3D picture
+    shows more at the sides instead of being stretched, and the Web Rush
+    view fills the whole width
   - Fullscreen at any refresh rate, borderless window, or windowed
   - Render scale, 50 to 200%: the game draws at that share of the screen's
     resolution and the picture is scaled to the screen (above 100% sharper
@@ -213,14 +358,18 @@ Frame rate and camera
 
 The game's own Settings menu
   - Settings has two new tabs below CONTROLS, in the game's own style:
-      VIDEO     resolution, display mode, VSync, frame rate, field of view,
-                cutscene FOV lock, lip sync, anti-aliasing (off, FXAA,
-                TAA), TAA sharpness, TAA strength, motion blur, depth of
-                field, bloom, vignette, chromatic aberration
+      VIDEO     resolution, aspect ratio, render scale, display mode,
+                VSync, frame rate, field of view, cutscene FOV lock,
+                camera auto-center, auto-center in fights, zoom in when
+                standing, lip sync, anti-aliasing (off, FXAA, FXAA ultra,
+                SMAA low to ultra, SMAA with 2x or 4x supersampling),
+                motion blur,
+                depth of field, bloom, vignette, chromatic aberration
       GRAPHICS  quality preset, texture filtering, shadow quality, shadow
-                resolution, character shadows, shadow smoothing, ambient
-                occlusion, light shafts, god rays, particles, level of
-                detail, city life density, heat haze, halo glow, lens flare
+                resolution, character shadows, ambient occlusion, light
+                shafts, god rays, particles, level of detail, city life
+                density, heat haze, halo glow, lens flare, Web Rush
+                overlay, HUD at screen edges
     Each tab shows six rows at a time and scrolls. They work like the game's
     own tabs with a controller, the keyboard and the mouse, in the main menu
     and the pause menu, in English, French, German, Italian, Spanish and
@@ -265,34 +414,29 @@ Graphics
   - Sharp character shadows: every shadowed light uses its whole quarter of
     the shadow map (the game used a quarter or half of it for most lights),
     and characters' shadow filter gets its four taps
-  - Shadow smoothing: anti-aliased shadow edges with TAA
   - Lens flare on/off
   - Level of detail: sharper textures in the distance (texture LOD bias,
     Vulkan)
   - Forced 16x texture filtering (Vulkan)
 
 Anti-aliasing
-  - TAA (temporal anti-aliasing): the camera is shifted by less than a pixel
-    each frame and the frames are combined, using the scene's depth and the
-    camera's motion to follow what moves, with a sharpness setting. Smooths
-    jagged and shimmering edges that FXAA leaves. Instant on and off.
-  - The game only tells the mod how the camera moves, not how characters
-    move. TAA now also keeps the depth of the frame before: where a surface
-    was not at that depth the frame before (a fist, a swinging leg), the
-    current frame counts for much more, so fast moves no longer smear. Still
-    surfaces are not affected (measured: no extra shimmer)
-  - TAA sharpness is the one sharpening setting (1.09 removed image
-    sharpening). It blends in a sharpened copy of the TAA picture (0% none,
-    100% all of it), as full sharpening on top of TAA brought the shimmer
-    back
-  - TAA strength: how much of the past frames is kept, still and on moving
-    characters. Normal is 1.06's; Strong (default) and Very strong calm the
-    grain of hair and fences at the cost of a little more smearing of fast
-    motion
+  - FXAA Ultra (default), SMAA (Subpixel Morphological Anti-Aliasing) at
+    SMAA's four quality presets, low to ultra, or FXAA, or none. It is drawn
+    after the game's own effects and before the HUD, so text and icons stay
+    sharp, and changing it applies at once
+  - With supersampling on top: SMAA + SSAA 2X and 4X set the render scale
+    to 140% and 200% (Display); any render scale works with any choice
+  - SMAA's shaders and look-up tables are its reference ones
+    (https://github.com/iryoku/smaa, MIT license, in licenses\)
+  - FXAA Ultra: FXAA 3.11's quality algorithm with a lower edge threshold
+    (1/16 of the local brightness, at least 1/48) and a 16-step edge search,
+    then contrast-adaptive sharpening (after AMD FidelityFX CAS, MIT
+    license, in licenses\) everywhere but on and next to the edges it
+    blended
 
 Post-processing (instant, with a before/after split view)
   - Looks: Clean, Vivid, Cinematic, Comic Book, Noir, Golden Hour, Night City
-  - FXAA, soft bloom, exposure, brightness,
+  - Soft bloom, exposure, brightness,
     contrast, saturation, vibrance, gamma, temperature, tint, shadows,
     midtones, highlights, filmic tone curves, vignette, chromatic
     aberration, film grain, dithering
@@ -368,10 +512,10 @@ NOTES
                  game's own code and then smooths the step)
     depth of     nothing in Game.exe: one shader switch is turned off for the
     field        draw that puts the final picture together
-    field of     two 8-byte instructions, only while a custom FOV or TAA is
-    view, TAA    on, and for TAA 8 more bytes where the projection is
-                 built; with the default FOV and TAA off, Game.exe's code
-                 is never touched
+    field of     two 8-byte instructions, only while a custom FOV is on;
+    view         with the default FOV, Game.exe's code is never touched
+    camera       two numbers in each of three camera parameter blocks the
+    options      game loaded (no code)
     shadow       three numbers in two places, only when a shadow resolution
     resolution   is chosen, before the shadow map is made
     bloom, DOF,  one value in the renderer's settings (no code)
@@ -392,7 +536,7 @@ NOTES
   GameLogic.dll, VIDEO and GRAPHICS are pages shown on the GAME tab's
   panel: tab switching, the rows' text, selection, highlight, left/right,
   mouse and scrolling are extended for them.
-- Memory: at 4K with every setting at its highest, TAA and 8192 shadows the
+- Memory: at 4K with every setting at its highest and 8192 shadows the
   game uses about 2.4 GB (2.5 GB with 1.09's 16384 shadow map, which lives
   in video memory) of its address space in Oscorp (also at a render
   scale of 150%, measured at 2.45 GB; about 80 FPS there on the test PC). Without the 4GB
@@ -403,10 +547,16 @@ NOTES
   restart. The mod's menu offers a "Restart now" button.
 
 NOT YET DONE
-- Ultrawide HUD: on 21:9 and 32:9 the HUD and menus are no longer stretched;
-  they stay 16:9 in the middle of the screen. Moving the HUD out to the
-  screen's edges needs the game's HUD system changed, which is not done yet.
+- Ultrawide HUD: only the HUD pieces seen in testing were checked at the
+  screen's edges (tutorial boxes, button prompts, the phone). A piece whose
+  text is drawn before its box can stay in the middle while its box moves;
+  HUD AT SCREEN EDGES off puts the whole HUD back in the middle.
 - Button prompts stay in the Xbox style with PlayStation and Nintendo pads.
+- Camera: AUTO-CENTER IN FIGHTS off was only tried outside fights (the same
+  setting turned off on foot stops the camera turning, as measured); in a
+  fight it was not tried. The camera options cover the on-foot cameras
+  (CameraGround, CameraGroundHunter) and the fight camera (CameraCombat);
+  web-swinging, wall-running and boss fights keep the game's own cameras.
 - Draw distance: checked again for 1.06. The renderer keeps the launcher's
   draw distance setting but none of the twelve places that read the
   renderer's quality settings looks at it. How far the city reaches is set
@@ -444,4 +594,7 @@ SDL2 (zlib license)          https://github.com/libsdl-org/SDL
 SDL_GameControllerDB (zlib)  https://github.com/mdqinc/SDL_GameControllerDB
 Dear ImGui (MIT license)     https://github.com/ocornut/imgui
 MinHook (BSD 2-clause)       https://github.com/TsudaKageyu/minhook
+SMAA (MIT license)           https://github.com/iryoku/smaa
+FidelityFX CAS (MIT license) https://github.com/GPUOpen-Effects/FidelityFX-CAS
+FXAA (algorithm by Timothy Lottes, NVIDIA; the mod's shaders are its own)
 License texts are in the licenses folder.

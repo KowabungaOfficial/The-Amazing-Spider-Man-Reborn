@@ -13,13 +13,13 @@ static const Field kFields[] = {
     FI("Display", renderer), FI("Display", width), FI("Display", height), FI("Display", refresh),
     FI("Display", displayMode), FI("Display", renderScale), FI("Display", vsync), FI("Display", aspect),
     FI("FrameRate", fpsCap), FI("FrameRate", showFps), FI("FrameRate", highPrioTimer), FI("FrameRate", steadyTime), FI("FrameRate", physSync), FI("FrameRate", smoothCutscenes), FI("FrameRate", lipSyncMs), FI("Display", aspectFix), FI("Display", fovLockCutscenes),
-    FF("Camera", fov), FF("Camera", fovBaseV),
+    FF("Camera", fov), FF("Camera", fovBaseV), FI("Camera", camCenter), FI("Camera", camCombatCenter), FI("Camera", camStandZoom),
     FI("Graphics", preset), FI("Graphics", aa), FI("Graphics", aniso), FI("Graphics", dof),
     FI("Graphics", motionBlur), FI("Graphics", bloom), FI("Graphics", heat), FI("Graphics", halo),
     FI("Graphics", particles), FI("Graphics", lightShafts), FI("Graphics", godRays),
     FI("Graphics", shadowDetail), FI("Graphics", ssao), FI("Graphics", drawDistance),
-    FI("Graphics", cityLife), FI("Graphics", shadowNoPCF), FI("Graphics", shadowRes), FI("Graphics", shadowBiasFix), FI("Menu", menuHoverTabs), FI("Graphics", lensFlare), FI("Graphics", shadowPerLight), FI("Graphics", shadowTapFix), FI("Graphics", shadowFullBoxes), FI("Graphics", shadowAA), FF("Graphics", shadowAAWidth),
-    FI("PostFX", pfxEnabled), FI("PostFX", pfxPreset), FI("PostFX", fxaa), FI("PostFX", taa), FF("PostFX", taaSharp), FI("PostFX", taaStrength),
+    FI("Graphics", cityLife), FI("Graphics", shadowNoPCF), FI("Graphics", shadowRes), FI("Graphics", shadowBiasFix), FI("Graphics", shadowEdgeFix), FI("Graphics", lightLeakFix), FI("Graphics", screenFxFit), FI("Graphics", webRushOverlay), FI("Graphics", hudEdges), FI("Menu", menuHoverTabs), FI("Graphics", lensFlare), FI("Graphics", shadowPerLight), FI("Graphics", shadowTapFix), FI("Graphics", shadowFullBoxes), FI("Graphics", aaMode),
+    FI("PostFX", pfxEnabled), FI("PostFX", pfxPreset),
     FF("PostFX", lumaClamp), FF("PostFX", chroma), FI("PostFX", chromaOn), FI("PostFX", vignetteOn), FI("PostFX", bloomFx), FF("PostFX", bloomAmount),
     FF("PostFX", bloomThreshold), FF("PostFX", bloomRadius), FF("PostFX", exposure),
     FF("PostFX", brightness), FF("PostFX", contrast), FF("PostFX", saturation), FF("PostFX", vibrance),
@@ -58,7 +58,7 @@ void SettingsLoad() {
         PostFxApplyPreset(1);
         Settings pf = g_cfg; // PostFxApplyPreset wrote into g_cfg
         #define CP(x) s.x = pf.x;
-        CP(pfxPreset) CP(fxaa) CP(sharpen) CP(chroma) CP(bloomFx) CP(bloomAmount) CP(bloomThreshold)
+        CP(pfxPreset) CP(sharpen) CP(chroma) CP(bloomFx) CP(bloomAmount) CP(bloomThreshold)
         CP(bloomRadius) CP(exposure) CP(brightness) CP(contrast) CP(saturation) CP(vibrance) CP(gamma)
         CP(temperature) CP(tint) CP(shadows) CP(midtones) CP(highlights) CP(tonemap) CP(vignette)
         CP(vignetteRadius) CP(vignetteSoft) CP(grain) CP(grainSize) CP(dither)
@@ -75,6 +75,10 @@ void SettingsLoad() {
         }
     }
     if (s.width <= 0 || s.height <= 0) { int hz; DesktopMode(s.width, s.height, hz); }
+    // The game's own anti-aliasing stays on (FXAA high), so the game always draws its FXAA pass, before the HUD;
+    // the mod's anti-aliasing setting decides what that pass draws (PostFxGameAa), and changing it needs no restart.
+    s.aa = 3;
+    if (s.aaMode < 0 || s.aaMode > 6) s.aaMode = 6;
     g_cfg = s;
     if (!exists) SettingsSave();
 }
@@ -85,6 +89,10 @@ void SettingsSave() {
     WritePrivateProfileStringW(L"About", L"Mod", L"" ASMR_NAME " " ASMR_VERSION, ini.c_str());
     WritePrivateProfileStringW(L"About", L"Note", L"Change these in game: press F1 or Back+Start", ini.c_str());
     WritePrivateProfileStringW(L"Fixes", L"cpuLimit", nullptr, ini.c_str());   // replaced by cpuThreads in 1.00
+    // gone in 1.10: TAA and what went with it (anti-aliasing is aaMode now), and the mod's second FXAA
+    static const wchar_t* kGone[][2] = {{L"PostFX", L"taa"}, {L"PostFX", L"taaSharp"}, {L"PostFX", L"taaStrength"}, {L"PostFX", L"fxaa"},
+                                        {L"Graphics", L"shadowAA"}, {L"Graphics", L"shadowAAWidth"}};
+    for (auto& g : kGone) WritePrivateProfileStringW(g[0], g[1], nullptr, ini.c_str());
     for (auto& f : kFields) {
         MultiByteToWideChar(CP_ACP, 0, f.section, -1, sec, 64);
         MultiByteToWideChar(CP_ACP, 0, f.key, -1, key, 64);
@@ -103,7 +111,6 @@ void SettingsSave() {
 void SettingsApplyPreset(int p) {
     if (p < 0 || p > 4) return;
     static const int aniso[5] = {0, 2, 4, 8, 16};
-    static const int aa[5]    = {0, 1, 1, 1, 3};
     static const int dof[5]   = {0, 0, 0, 1, 1};
     static const int mb[5]    = {0, 0, 1, 1, 1};
     static const int city[5]  = {1, 1, 2, 2, 3};
@@ -116,7 +123,7 @@ void SettingsApplyPreset(int p) {
     static const int god[5]   = {0, 0, 1, 1, 1};
     static const int shad[5]  = {1, 2, 3, 4, 4};
     static const int ssao[5]  = {0, 0, 0, 1, 3};
-    g_cfg.preset = p; g_cfg.aniso = aniso[p]; g_cfg.aa = aa[p]; g_cfg.dof = dof[p]; g_cfg.motionBlur = mb[p];
+    g_cfg.preset = p; g_cfg.aniso = aniso[p]; g_cfg.dof = dof[p]; g_cfg.motionBlur = mb[p];
     g_cfg.cityLife = city[p]; g_cfg.drawDistance = dist[p]; g_cfg.halo = halo[p]; g_cfg.bloom = bloom[p];
     g_cfg.heat = heat[p]; g_cfg.particles = part[p]; g_cfg.lightShafts = shaft[p]; g_cfg.godRays = god[p];
     g_cfg.shadowDetail = shad[p]; g_cfg.ssao = ssao[p];
@@ -233,8 +240,10 @@ void RegistryApply() {
     SetDw(d, L"VSync", s.vsync ? 1 : 0);
     // "Automatic": use the matching launcher preset when the screen is 5:4, 4:3, 16:10 or 16:9, because the
     // engine's free-aspect mode (4) mis-places the menus at those shapes; only other shapes use mode 4.
-    int ar = s.aspect < 0 || s.aspect > 4 ? 4 : s.aspect;
-    if (ar == 4 && h > 0) {
+    int ar = s.aspect < 0 || s.aspect > 6 ? 4 : s.aspect;
+    g_aspectApplied = ar;
+    if (ar >= 5) ar = 4;                    // 21:9 and 32:9: the free shape, set by AspectFix (patches.cpp)
+    if (ar == 4 && g_aspectApplied == 4 && h > 0) {
         static const float presets[4] = {1.25f, 4.f / 3.f, 1.6f, 16.f / 9.f};
         float a = (float)w / (float)h;
         for (int i = 0; i < 4; ++i) if (fabsf(a - presets[i]) < 0.02f) ar = i;

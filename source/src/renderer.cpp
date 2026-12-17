@@ -24,6 +24,7 @@ void RendererReset(IDirect3DDevice9* dev) {
 
 void RendererFrame(IDirect3DDevice9* dev) {
     InputFrame();
+    ShadersPresent();
     if (dev->TestCooperativeLevel() != D3D_OK) return;
 
     if (!s_sb && FAILED(dev->CreateStateBlock(D3DSBT_ALL, &s_sb))) s_sb = nullptr;
@@ -33,7 +34,8 @@ void RendererFrame(IDirect3DDevice9* dev) {
     dev->GetDepthStencilSurface(&ds);
 
     if (SUCCEEDED(dev->BeginScene())) {
-        if (g_cfg.pfxEnabled || g_cfg.taa) PostFxRender(dev);
+        PostFxAaPresent(dev);
+        if (g_cfg.pfxEnabled) PostFxRender(dev);
         if (g_cfg.dbgTaaKeys) PostFxCapture(dev);
         MenuDraw(dev);
         dev->EndScene();

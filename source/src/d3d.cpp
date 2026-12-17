@@ -164,7 +164,7 @@ static void ClearSides(IDirect3DDevice9* dev) {
 static HRESULT WINAPI Hk_Present(IDirect3DDevice9* dev, const RECT* a, const RECT* b, HWND w, const RGNDATA* r) {
     if (s_presentDepth++ == 0) { LoadingBars(dev); if (s_rendererReady) RendererFrame(dev); PatchesFrame(); MiscFrame(); }
     HRESULT hr = o_Present(dev, a, b, w, r);
-    if (s_presentDepth == 1) { TaaPresentReturned(); if (SUCCEEDED(hr)) ClearSides(dev); }
+    if (s_presentDepth == 1) { PresentReturned(); if (SUCCEEDED(hr)) ClearSides(dev); }
     --s_presentDepth;
     return hr;
 }
@@ -178,7 +178,7 @@ static HRESULT WINAPI Hk_SCPresent(IDirect3DSwapChain9* sc, const RECT* a, const
     }
     HRESULT hr = o_SCPresent(sc, a, b, w, r, f);
     if (s_presentDepth == 1) {
-        TaaPresentReturned();
+        PresentReturned();
         IDirect3DDevice9* dev = nullptr;
         if (SUCCEEDED(hr) && SUCCEEDED(sc->GetDevice(&dev)) && dev) { ClearSides(dev); dev->Release(); }
     }
@@ -188,7 +188,6 @@ static HRESULT WINAPI Hk_SCPresent(IDirect3DSwapChain9* sc, const RECT* a, const
 
 static HRESULT WINAPI Hk_Reset(IDirect3DDevice9* dev, D3DPRESENT_PARAMETERS* pp) {
     RendererLost();
-    TaaDeviceLost();
     FixParams(pp);
     HRESULT hr = o_Reset(dev, pp);
     Log("Reset(%ux%u windowed=%d) -> 0x%08lX", pp ? pp->BackBufferWidth : 0, pp ? pp->BackBufferHeight : 0, pp ? pp->Windowed : -1, hr);
