@@ -54,7 +54,7 @@ struct Settings {
     // game graphics (written to the registry for the engine)
     int preset        = 4;     // 0..4, 5 = custom
     int aa            = 3;     // the game's own anti-aliasing (registry): kept at 3 (FXAA high) so the game draws its FXAA pass
-    int aaMode        = 6;     // what that pass draws: 0 off, 1 FXAA, 2..5 SMAA low / medium / high / ultra, 6 FXAA Ultra (default), 7 Temporal SMAA, 8 TAA
+    int aaMode        = 8;     // what that pass draws: 0 off, 1 FXAA, 2..5 SMAA low / medium / high / ultra, 6 FXAA Ultra, 7 Temporal SMAA, 8 TAA (default)
     int aniso         = 16;
     int dof           = 1;
     int motionBlur    = 1;
@@ -138,7 +138,7 @@ struct Settings {
     int   steadyTime   = 1;    // give the game the frame period when frames come at a steady rate
     int   physSync     = 1;    // physics steps once per frame instead of at a fixed 60 Hz
     int   smoothCutscenes = 1; // cutscenes move by the frame time, kept in step with their soundtrack
-    int   lipSyncMs = 100;     // with smoothCutscenes: the picture this many ms behind the soundtrack's position (sound output delay)
+    int   lipSyncMs = 10;      // with smoothCutscenes: the picture this many ms behind the soundtrack's position (the sound that much ahead)
     int   aspectFix    = 1;    // give the game the picture's real shape (ultrawide and other shapes)
     int   firstRunDone = 0;
     // debugging switches ([Debug] in the ini)
@@ -178,6 +178,7 @@ void PkzPatchApply();
 void NativeMenuInstall(HMODULE gameLogic);
 void CutsceneInstall(HMODULE gameLogic);
 void SavesInstall(HMODULE gameLogic);
+void PauseMenuInstall(HMODULE gameLogic);
 void SavesLogicTick();
 void CutsceneFrame();
 bool CutsceneActive();
@@ -187,6 +188,7 @@ extern volatile bool g_dbgFreeze;   // debug (dbgFxKeys, F4): the game's clock s
 float FovLastOut();
 float FovLastIn();
 extern bool g_nativeData;          // Common.pkz holds the settings menu's new rows
+extern bool g_pauseData;           // BaseGameplay.pkz holds the pause menu's QUIT GAME row
 void InputHeld(int* v, int* h);
 bool IntroFilesApply(bool skip);
 extern int g_renderW, g_renderH;   // the resolution the game was told to render at (render scale applied)

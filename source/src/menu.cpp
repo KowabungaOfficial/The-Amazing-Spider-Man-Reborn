@@ -334,11 +334,11 @@ static void TabGraphics() {
     static const int amv[] = {0, 1, 6, 2, 3, 4, 5, 7, 8};
     ComboI("Anti-aliasing", &g_cfg.aaMode, am, amv, 9,
            "Smooths jagged edges where the game does it, before the HUD, so text and icons stay sharp. SMAA follows the "
-           "shape of each edge and keeps textures crisp. FXAA Ultra (the default) catches more faint and long edges than FXAA, "
+           "shape of each edge and keeps textures crisp. FXAA Ultra catches more faint and long edges than FXAA, "
            "then sharpens everything but the edges, so textures stay crisp. Temporal SMAA adds a second sample per pixel from the "
            "frame before (the camera moves a quarter pixel each frame), which calms shimmering on thin and shiny detail. TAA blends "
            "many frames, each seen from a slightly different spot: the most stable picture, a little softer; characters keep "
-           "their detail. Applies at once.");
+           "their detail. TAA is the default. Applies at once.");
     if (g_cfg.aaMode == 8)
         SliderF("TAA sharpness", &g_cfg.taaSharp, 0.f, 1.f, "%.2f", "How much TAA's picture is sharpened (contrast-adaptive, so edges do not ring). 0 shows TAA as it blends.");
     ImGui::TextDisabled("For supersampling on top, raise Render scale on the Display tab (140%% is about 2x, 200%% is 4x).");
@@ -514,9 +514,8 @@ static void TabFixes() {
         ImGui::BeginDisabled(!g_cfg.smoothCutscenes);
         ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.55f);
         if (ImGui::SliderInt("Lip sync (ms)", &g_cfg.lipSyncMs, -100, 300, "%d ms")) Changed();
-        Tip("How far cutscene pictures are held behind their soundtrack. The game's sound reaches the speakers about 100 ms "
-            "after the point it reports, so faces moved ahead of their voices. Raise it if mouths still move before the "
-            "words, lower it if they move after. Works with Smooth cutscenes.");
+        Tip("How far cutscene pictures are held behind their soundtrack (the sound that much ahead); 10 ms by default. "
+            "Raise it if mouths still move before the words, lower it if they move after. Works with Smooth cutscenes.");
         ImGui::EndDisabled();
     }
     Check("Fix the screen shape", &g_cfg.aspectFix,

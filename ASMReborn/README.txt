@@ -13,9 +13,9 @@ game's languages.
 NEW IN 1.10
 -----------
 - Anti-aliasing, rebuilt (VIDEO tab: ANTI-ALIASING, and the F1 menu,
-  Graphics). Choices: OFF, FXAA, FXAA ULTRA (the new default, below), SMAA
-  LOW, SMAA MEDIUM, SMAA HIGH, SMAA ULTRA, TEMPORAL SMAA and TAA (both
-  below), and SMAA ULTRA with supersampling: SMAA + SSAA 2X (render scale
+  Graphics). Choices: OFF, FXAA, FXAA ULTRA (below), SMAA LOW, SMAA
+  MEDIUM, SMAA HIGH, SMAA ULTRA, TEMPORAL SMAA and TAA (both below; TAA is
+  the new default), and SMAA ULTRA with supersampling: SMAA + SSAA 2X (render scale
   140%) and SMAA + SSAA 4X (render scale 200%; the supersampling ones need
   a restart, the others apply at once). 1.09's TAA, its strength row and
   the shadow smoothing that only worked with it are replaced. SMAA
@@ -29,9 +29,8 @@ NEW IN 1.10
   instead, and FXAA is the mod's own.) Measured at 7680x4320 in the Oscorp
   corridor: the door and window edges that show steps with anti-aliasing off
   are smooth with SMAA Ultra, which also leaves fewer steps than FXAA.
-- FXAA ULTRA, a second, stronger FXAA and the new default anti-aliasing
-  (VIDEO tab: ANTI-ALIASING, and the F1 menu, Graphics); the FXAA choice is
-  unchanged. It is FXAA's full algorithm (FXAA 3.11 quality) set stricter
+- FXAA ULTRA, a second, stronger FXAA (VIDEO tab: ANTI-ALIASING, and the
+  F1 menu, Graphics); the FXAA choice is unchanged. It is FXAA's full algorithm (FXAA 3.11 quality) set stricter
   than FXAA's best preset: it smooths an edge whose contrast is a sixteenth
   of the local brightness (FXAA's default is a sixth), so faint edges in
   dark rooms are caught too, and follows each edge about 43 pixels each way
@@ -41,8 +40,7 @@ NEW IN 1.10
   sharpening, after AMD's FidelityFX CAS), so textures keep the crispness
   FXAA's blending takes away. Measured at 7680x4320 in the Oscorp corridor:
   the long window and door edges that keep their steps with FXAA are smooth,
-  close to SMAA Ultra, and texture detail is as crisp as with FXAA. Settings
-  from an earlier version get FXAA ULTRA.
+  close to SMAA Ultra, and texture detail is as crisp as with FXAA.
 - TEMPORAL SMAA (VIDEO tab: ANTI-ALIASING, and the F1 menu, Graphics): SMAA
   Ultra on two pictures, each drawn half a pixel apart (the world's draws
   are shifted at the Direct3D level; Game.exe is not changed), and each
@@ -73,7 +71,8 @@ NEW IN 1.10
   measured 93 (no anti-aliasing: 111; 1.09's TAA: 22) and the picture
   stays still (it moved by 0.03 pixel or less from frame to frame); it
   costs about 2.7 ms a frame more than no anti-aliasing, like Temporal
-  SMAA. Settings from 1.09 with TAA on get TAA.
+  SMAA. TAA is the new default anti-aliasing, and settings from an earlier
+  version get it too (anyone who chooses another keeps their choice).
 - Temporal SMAA's shader takes Windows' shader compiler about 20 seconds
   (TAA's well under one): the first time, it is made in the background
   while the game runs (Temporal SMAA shows SMAA Ultra until it is ready)
@@ -119,8 +118,9 @@ NEW IN 1.10
   stops and back out when he walks or runs. OFF keeps it at the walking
   and running distance all the time, so standing still looks the same as
   moving. The camera options take effect the next time the camera changes
-  (a jump, a landing, a fight). They are camCenter, camCombatCenter and
-  camStandZoom in ASMReborn.ini.
+  (a jump, a landing, a fight): changed in the pause menu, they show after
+  your next jump, not while Spider-Man keeps walking. They are camCenter,
+  camCombatCenter and camStandZoom in ASMReborn.ini.
 - Field of view after the main menu: after "Quit to main menu" and
   Continue, the game's camera kept a flag the mod took for a menu camera,
   so the field of view setting stopped applying until the game was
@@ -208,6 +208,18 @@ NEW IN 1.10
   frame) is just inside the edge. Elsewhere the shadows are the game's own.
   On by default; "Lamp shadow edge fix" in the F1 menu (Graphics) or
   shadowEdgeFix=0 in ASMReborn.ini turns it off.
+- QUIT GAME in the pause menu, below QUIT TO MAIN MENU, as in the main
+  menu: it shows the game's own "Do you want to quit?" box, and YES closes
+  the game. It looks and works like the rows above it with keys, a
+  controller or the mouse (the selection goes round from QUIT GAME to
+  RESUME and back), in the game's six languages. The row is a copy of
+  QUIT TO MAIN MENU's, added to Data\BaseGameplay.pkz the first time the
+  game starts with this version (see INSTALL); without it, the pause menu
+  stays the game's own.
+- LIP SYNC's default is now 10 ms (the sound 10 ms ahead of the pictures;
+  1.09's was 100 ms), and 10 MS is a new choice on the row, which still
+  goes from -60 to 200 ms. Settings from 1.09 still at 100 ms get 10 ms; any
+  other value you chose stays.
 
 NEW IN 1.09
 -----------
@@ -340,12 +352,17 @@ starts normally:
     changes; those original bytes are kept in ASMReborn\backup. With this
     turned off, the main menu stays the game's own (the autosave copies
     are still kept).
+  - the pause menu's QUIT GAME row: its data goes into
+    Data\BaseGameplay.pkz. Only its first 2.6 MB changes (the rest of the
+    package, about 50 MB, is not touched); those original bytes are kept
+    in ASMReborn\backup too. With this turned off, the pause menu stays
+    the game's own.
 Both can be turned off in the mod's menu (Fixes tab).
 
 UNINSTALL
   1. In the mod's menu, Fixes tab, turn off "VIDEO and GRAPHICS tabs in the
-     game's Settings menu", quit, and start the game once: Common.pkz is put
-     back exactly as it was. (Or set nativeRows=0 in ASMReborn\ASMReborn.ini
+     game's Settings menu", quit, and start the game once: Common.pkz and
+     BaseGameplay.pkz are put back exactly as they were. (Or set nativeRows=0 in ASMReborn\ASMReborn.ini
      and start once.)
   2. Delete d3d9.dll and the ASMReborn folder.
   3. Optional: delete Game.exe and rename Game.exe.4gb-backup to Game.exe.
@@ -483,9 +500,9 @@ Graphics
   - Forced 16x texture filtering (Vulkan)
 
 Anti-aliasing
-  - FXAA Ultra (default), SMAA (Subpixel Morphological Anti-Aliasing) at
-    SMAA's four quality presets, low to ultra, Temporal SMAA, TAA (with TAA
-    sharpness), or FXAA, or none. It is drawn
+  - TAA (default, with TAA sharpness), SMAA (Subpixel Morphological
+    Anti-Aliasing) at SMAA's four quality presets, low to ultra, Temporal
+    SMAA, FXAA Ultra, or FXAA, or none. It is drawn
     after the game's own effects and before the HUD, so text and icons stay
     sharp, and changing it applies at once
   - With supersampling on top: SMAA + SSAA 2X and 4X set the render scale
@@ -570,9 +587,13 @@ ASMReborn\dxvk.conf          written on every start from your settings
 ASMReborn\4GB-Patch.exe      large-address-aware patcher for Game.exe
 ASMReborn\data\Common.asmrpatch
                              data for the Settings menu tabs
+ASMReborn\data\BaseGameplay.asmrpatch
+                             data for the pause menu's QUIT GAME row
 ASMReborn\backup\Common.pkz.head
-                             the original bytes of Data\Common.pkz that the
-                             tabs replace (written on the first start)
+ASMReborn\backup\BaseGameplay.pkz.head
+                             the original bytes of Data\Common.pkz and
+                             Data\BaseGameplay.pkz that the new rows replace
+                             (written on the first start)
 
 
 NOTES
@@ -635,6 +656,11 @@ NOT YET DONE
   fight it was not tried. The camera options cover the on-foot cameras
   (CameraGround, CameraGroundHunter) and the fight camera (CameraCombat);
   web-swinging, wall-running and boss fights keep the game's own cameras.
+  A camera option changed in the pause menu shows after the next jump or
+  landing. Making it apply at once was tried for 1.10: the copies the
+  cameras keep of their settings were found in memory and changed too, but
+  the walking camera still kept the distance it took when it was switched
+  to, so it was left as it is.
 - Draw distance: checked again for 1.06. The renderer keeps the launcher's
   draw distance setting but none of the twelve places that read the
   renderer's quality settings looks at it. How far the city reaches is set
@@ -652,8 +678,9 @@ NOT YET DONE
   fixed in 1.07 (see above).
 - Draw distance: the PC game has no working draw distance setting, and no
   engine value for it was found.
-- Lip sync: cutscene pictures are held 100 ms behind the soundtrack's
-  reported position (1.09), which is the sound engine's own buffering. Your
+- Lip sync: cutscene pictures are held 10 ms behind the soundtrack's
+  reported position by default (1.10; 1.09 held them 100 ms, the sound
+  engine's own buffering). Your
   sound device and display add their own delay, which cannot be measured
   from inside the game: if mouths still move before the words, raise LIP
   SYNC; if after, lower it. Only cutscenes and scripted scenes that run on

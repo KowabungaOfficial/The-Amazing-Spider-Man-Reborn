@@ -772,7 +772,7 @@ static float __fastcall Hk_TrackDelta(uint8_t* trk, void* edx, float t, int mode
     float A = *(volatile float*)(trk + 0x78);                // the soundtrack's position after this call
     // Lip sync: the position Wwise reports is that of the sound it has mixed, which reaches the speakers later (its
     // DirectSound buffer of about four 21 ms audio frames, plus Windows' own mixing), so faces moved ahead of their
-    // voices. The scene follows the soundtrack's position less lipSyncMs (100 ms by default).
+    // voices. The scene follows the soundtrack's position less lipSyncMs (10 ms by default).
     double L = std::min(std::max(g_cfg.lipSyncMs, -300), 500) / 1000.0;
     double At = A - L;
     uint32_t frame = *(volatile uint32_t*)(s_app + 0x3f4);

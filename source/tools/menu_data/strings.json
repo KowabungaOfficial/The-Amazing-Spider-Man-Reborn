@@ -654,6 +654,9 @@
  "ASMR_MS_0": {
   "en": "0 MS"
  },
+ "ASMR_MS_10": {
+  "en": "10 MS"
+ },
  "ASMR_MS_20": {
   "en": "20 MS"
  },
@@ -918,5 +921,13 @@
   "it": "Vuoi davvero caricare il salvataggio automatico precedente?",
   "ru": "Действительно загрузить предыдущее автосохранение?",
   "es": "¿Seguro que quieres cargar el autoguardado anterior?"
+ },
+ "ASMR_QUIT_GAME": {
+  "en": "QUIT GAME",
+  "fr": "QUITTER LE JEU",
+  "de": "SPIEL BEENDEN",
+  "it": "ESCI",
+  "ru": "ВЫХОД",
+  "es": "ABANDONAR PARTIDA"
  }
 }

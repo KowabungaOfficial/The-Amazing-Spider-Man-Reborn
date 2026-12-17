@@ -612,7 +612,7 @@ static HMODULE WINAPI Hk_LoadLibraryA(LPCSTR name) {
     HMODULE m = o_LoadLibraryA(name);
     if (!game) return m;
     Log("LoadLibraryA(%s) -> %p", name ? name : "", m);
-    if (m && name && StrStrIA_(name, "GameLogic.dll")) { NativeMenuInstall(m); CutsceneInstall(m); SavesInstall(m); }
+    if (m && name && StrStrIA_(name, "GameLogic.dll")) { NativeMenuInstall(m); CutsceneInstall(m); SavesInstall(m); PauseMenuInstall(m); }
     if (m && name && StrStrIA_(name, "D3DCompiler")) GfxProbeCompiler(m);
     if (!m && name && StrStrIA_(name, "xinput1_3")) {
         m = o_LoadLibraryA("xinput1_4.dll");

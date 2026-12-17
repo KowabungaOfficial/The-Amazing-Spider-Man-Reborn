@@ -20,17 +20,19 @@ Installation
 2. Copy `d3d9.dll` and the `ASMReborn` folder to the game directory next to `Game.exe`.
 3. Start `Game.exe` (starting `ASMLauncher.exe` or the game from Steam also works: the old launcher is skipped).
 
-On the first start the mod does two one-time jobs on its own, then the game starts normally:
+On the first start the mod does these one-time jobs on its own, then the game starts normally:
 
 - **The 4GB patch:** `Game.exe` gets the "large address aware" flag so the 32-bit game can use 4 GB of memory
   (fewer random crashes, and needed at 4K). The original is kept as `Game.exe.4gb-backup`.
 - **The Settings menu tabs:** the new tabs' data goes into `Data\Common.pkz`. Only its first 0.5 MB changes;
   those original bytes are kept in `ASMReborn\backup`.
+- **The pause menu's QUIT GAME row:** its data goes into `Data\BaseGameplay.pkz`. Only its first 2.6 MB changes (the
+  rest of the 55 MB package is untouched); those original bytes are kept in `ASMReborn\backup` too.
 
-Both can be turned off in the mod's menu (Fixes tab).
+These can be turned off in the mod's menu (Fixes tab).
 
 To uninstall: in the mod's menu, Fixes tab, turn off "VIDEO and GRAPHICS tabs in the game's Settings menu", quit,
-and start the game once (`Common.pkz` is put back exactly as it was). Then delete `d3d9.dll` and the `ASMReborn`
+and start the game once (`Common.pkz` and `BaseGameplay.pkz` are put back exactly as they were). Then delete `d3d9.dll` and the `ASMReborn`
 folder. Optionally delete `Game.exe` and rename `Game.exe.4gb-backup` to `Game.exe`.
 
 
@@ -66,7 +68,7 @@ To uninstall, do the same as on Windows and clear the launch options.
 
 - **The mod's menu:** View + Menu (Back + Start) opens it, so no keyboard is needed.
 - **VIDEO tab:** Resolution 1280x800 and a frame rate of 60 (90 on a Steam Deck OLED). FXAA or anti-aliasing off costs less
-  than the default FXAA Ultra, and a Render Scale below 100% gives more frame rate. **GRAPHICS tab:** Shadow Resolution on Automatic rather than 8192.
+  than the default TAA, and a Render Scale below 100% gives more frame rate. **GRAPHICS tab:** Shadow Resolution on Automatic rather than 8192.
 - The Deck's controls reach the game as an Xbox pad, so the prompts are Xbox buttons, which match the Deck's A, B, X
   and Y.
 
@@ -101,13 +103,14 @@ Features
   (on by default) keeps the game's own framing in story cutscenes.
 - **Camera:** auto-centering (the camera turning back behind Spider-Man as he runs) Off, Slow (half the game's speed,
   the default) or Normal; auto-centering in fights on or off; and Zoom in when standing off keeps the camera at the
-  walking and running distance when Spider-Man stands still.
+  walking and running distance when Spider-Man stands still. A camera option changed in the pause menu shows after the
+  next jump or landing.
 - **Render scale:** 50 to 200%.
 - **Smooth cutscenes and lip sync:** cutscenes took their timing from the soundtrack in uneven whole-millisecond steps
   and stood still for a frame now and then; they now move evenly. The sound engine reports what it has mixed, which
-  reaches the speakers about 0.1 s later, so faces ran ahead of their voices: cutscenes are now held 100 ms behind
-  the soundtrack, adjustable with the Lip sync setting.
-- **Anti-aliasing:** FXAA Ultra (the default), SMAA (Low, Medium, High, Ultra) or FXAA, drawn after the game's
+  reaches the speakers later, so faces ran ahead of their voices: cutscenes are now held behind the soundtrack, 10 ms
+  by default (the sound 10 ms ahead), adjustable with the Lip sync setting from -60 to 200 ms.
+- **Anti-aliasing:** TAA (the default, below), Temporal SMAA, SMAA (Low, Medium, High, Ultra), FXAA Ultra or FXAA, drawn after the game's
   effects and before the HUD, so edges lose their stair-steps while textures, text and icons stay sharp. SMAA Ultra can
   be paired with 2x or 4x supersampling (render scale 140% or 200%). FXAA Ultra is FXAA's full algorithm set stricter
   than its best preset (lower edge threshold, a 16-step search that follows an edge about 43 pixels each way), then
@@ -127,6 +130,8 @@ Features
   autosave and the two before it, in `ASMReborn/saves`. LOAD GAME lists them under CURRENT AUTOSAVE and PREVIOUS
   AUTOSAVES with the date and time of each, asks with the game's own YES / NO box, and plays from the one you choose, so
   you can go back if something goes wrong. In the game's own menus and six languages.
+- **QUIT GAME in the pause menu:** below QUIT TO MAIN MENU, as in the main menu, with the game's own "Do you want to
+  quit?" box. Keys, controller and mouse, in the game's six languages.
 - **Shadows:** shadow resolution up to 8192 for every light's own shadow (the shadow map is twice that each way, as each
   light has a quarter of it). Sharp character shadows: every shadowed light uses its whole part of the shadow map (the
   game used a quarter or half of it for most lights), so shadows cast onto characters have 2 to 4 times the detail. The shadow bias follows the resolution, so
@@ -175,7 +180,8 @@ cd source
 ```
 
 It writes `out/d3d9.dll` and `out/4GB-Patch.exe`. The data for the Settings tabs is made from the game's own
-`Data/Common.pkz` with `tools/menu_data/build_patch.py`.
+`Data/Common.pkz` with `tools/menu_data/build_patch.py`, and the pause menu's QUIT GAME row from `Data/BaseGameplay.pkz`
+with `tools/menu_data/build_gameplay_patch.py`.
 
 
 Credits

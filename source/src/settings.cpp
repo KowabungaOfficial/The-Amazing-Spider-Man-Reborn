@@ -80,7 +80,14 @@ void SettingsLoad() {
     s.aa = 3;
     // 1.09's TAA switch: someone who had TAA on and has not chosen an anti-aliasing since keeps TAA
     if (exists && GetPrivateProfileIntW(L"PostFX", L"taa", 0, ini.c_str()) == 1 && !GetPrivateProfileIntW(L"Graphics", L"aaMode", 0, ini.c_str())) s.aaMode = 8;
-    if (s.aaMode < 0 || s.aaMode > 8) s.aaMode = 6;
+    if (s.aaMode < 0 || s.aaMode > 8) s.aaMode = 8;
+    // LIP SYNC's default went from 100 ms to 10 ms in 1.10: a file from an earlier version still at 100 gets 10
+    if (exists && s.lipSyncMs == 100) {
+        wchar_t mod[96] = L"";
+        GetPrivateProfileStringW(L"About", L"Mod", L"", mod, 96, ini.c_str());
+        const wchar_t* v = wcsrchr(mod, L' ');
+        if (!v || _wtof(v + 1) < 1.095) s.lipSyncMs = 10;
+    }
     if (!(s.taaSharp >= 0.f && s.taaSharp <= 1.f)) s.taaSharp = 0.5f;
     g_cfg = s;
     if (!exists) SettingsSave();

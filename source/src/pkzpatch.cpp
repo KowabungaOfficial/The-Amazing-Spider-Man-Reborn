@@ -1,4 +1,5 @@
-// Data patch for Data\Common.pkz: the settings menu's new rows (FIELD OF VIEW, FRAME RATE) and their text.
+// Data patches: Data\Common.pkz (the settings menu's new rows and the mod's words) and Data\BaseGameplay.pkz (the
+// pause menu's QUIT GAME row, 1.10), each from ASMReborn\data\<name>.asmrpatch.
 //
 // The package is a chunk tree packed in 32 KB zlib blocks. The mod's data (ASMReborn\data\Common.asmrpatch,
 // made by tools/build_patch.py) adds two new sections at the end of the root chunk: a text section with an
@@ -9,7 +10,8 @@
 #include "common.h"
 #include <vector>
 
-bool g_nativeData = false;   // the package holds the new rows (the native menu code may use them)
+bool g_nativeData = false;   // Common.pkz holds the new rows (the native menu code may use them)
+bool g_pauseData = false;    // BaseGameplay.pkz holds the pause menu's QUIT GAME row
 
 static uint32_t Crc32(const uint8_t* p, size_t n) {
     static uint32_t t[256];
@@ -49,7 +51,7 @@ struct PatchFile {
             w.data = &raw[p]; p += w.len;
             writes.push_back(w);
         }
-        return headLen > 0 && headLen < (1u << 20);
+        return headLen > 0 && headLen < (16u << 20);
     }
 };
 
@@ -68,20 +70,22 @@ static bool Truncate(HANDLE f, uint64_t size) {
     return SetFilePointerEx(f, li, nullptr, FILE_BEGIN) && SetEndOfFile(f);
 }
 
-// Called from DllMain, before the game opens its data.
-void PkzPatchApply() {
-    std::wstring pkz = g_gameDir + L"Data\\Common.pkz";
-    std::wstring patchPath = g_modDir + L"data\\Common.asmrpatch";
+// One package: Data\<name>.pkz with ASMReborn\data\<name>.asmrpatch; what tells what the patch adds, for the log.
+// True when the package holds the patch afterwards.
+static bool ApplyOne(const wchar_t* name, const char* what) {
+    std::wstring n = name;
+    std::wstring pkz = g_gameDir + L"Data\\" + n + L".pkz";
+    std::wstring patchPath = g_modDir + L"data\\" + n + L".asmrpatch";
     std::wstring backupDir = g_modDir + L"backup";
-    std::wstring backup = backupDir + L"\\Common.pkz.head";
+    std::wstring backup = backupDir + L"\\" + n + L".pkz.head";
 
     PatchFile P;
     bool havePatch = P.Load(patchPath);
-    if (!havePatch) { Log("Menu data: ASMReborn\\data\\Common.asmrpatch missing; Common.pkz left as it is"); return; }
+    if (!havePatch) { Log("Menu data: ASMReborn\\data\\%ls.asmrpatch missing; %ls.pkz left as it is", name, name); return false; }
     HANDLE f = CreateFileW(pkz.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
     bool writable = f != INVALID_HANDLE_VALUE;
     if (!writable) f = CreateFileW(pkz.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, 0, nullptr);
-    if (f == INVALID_HANDLE_VALUE) { Log("Menu data: cannot open Data\\Common.pkz (error %lu)", GetLastError()); return; }
+    if (f == INVALID_HANDLE_VALUE) { Log("Menu data: cannot open Data\\%ls.pkz (error %lu)", name, GetLastError()); return false; }
     LARGE_INTEGER sz; GetFileSizeEx(f, &sz);
     uint32_t headLen = havePatch ? P.headLen : 0x18000;
     std::vector<uint8_t> head(headLen);
@@ -92,12 +96,12 @@ void PkzPatchApply() {
     bool isOrig = havePatch && readOk && (uint64_t)sz.QuadPart == P.origSize && crc == P.origCrc;
     bool want = g_cfg.nativeRows && havePatch;
 
-    if (isNew && want) { g_nativeData = true; CloseHandle(f); Log("Menu data: Common.pkz has the new settings rows"); return; }
-    if (isOrig && !want) { CloseHandle(f); return; }
+    if (isNew && want) { CloseHandle(f); Log("Menu data: %ls.pkz has %s", name, what); return true; }
+    if (isOrig && !want) { CloseHandle(f); return false; }
     if (!writable) {
         CloseHandle(f);
-        Log("Menu data: Data\\Common.pkz is read-only here; the new settings rows stay off");
-        return;
+        Log("Menu data: Data\\%ls.pkz is read-only here; %s stay off", name, what);
+        return false;
     }
 
     // Anything other than the original or the current patch: an older version of this patch, or the setting
@@ -106,30 +110,30 @@ void PkzPatchApply() {
         std::vector<uint8_t> orig;
         if (!ReadFileAll(backup, orig) || orig.size() < 64) {
             CloseHandle(f);
-            Log("Menu data: Common.pkz is not the version this mod knows (size %lld) and there is no backup; left alone", sz.QuadPart);
-            return;
+            Log("Menu data: %ls.pkz is not the version this mod knows (size %lld) and there is no backup; left alone", name, sz.QuadPart);
+            return false;
         }
         uint32_t origSize; memcpy(&origSize, orig.data(), 4);
         const uint8_t* oh = orig.data() + 4;
         DWORD ohLen = (DWORD)orig.size() - 4;
         if (!WriteAt(f, 0, oh, ohLen) || !Truncate(f, origSize)) {
             CloseHandle(f);
-            Log("Menu data: could not restore Common.pkz from the backup (error %lu)", GetLastError());
-            return;
+            Log("Menu data: could not restore %ls.pkz from the backup (error %lu)", name, GetLastError());
+            return false;
         }
         FlushFileBuffers(f);
-        Log("Menu data: Common.pkz restored to the original");
-        if (!want) { CloseHandle(f); return; }
+        Log("Menu data: %ls.pkz restored to the original", name);
+        if (!want) { CloseHandle(f); return false; }
         GetFileSizeEx(f, &sz);
         readOk = ReadAt(f, 0, head.data(), headLen);
         crc = readOk ? Crc32(head.data(), headLen) : 0;
         if (!(readOk && (uint64_t)sz.QuadPart == P.origSize && crc == P.origCrc)) {
             CloseHandle(f);
-            Log("Menu data: the restored Common.pkz is not the version this patch is for; new rows stay off");
-            return;
+            Log("Menu data: the restored %ls.pkz is not the version this patch is for; %s stay off", name, what);
+            return false;
         }
     }
-    if (!want) { CloseHandle(f); return; }
+    if (!want) { CloseHandle(f); return false; }
 
     // Save the original bytes this patch replaces (with the original size in front). The file was just checked
     // to be the original, so the backup is always rewritten: it then covers exactly what this version changes.
@@ -143,8 +147,8 @@ void PkzPatchApply() {
         if (b != INVALID_HANDLE_VALUE) { ok = FlushFileBuffers(b) && ok; CloseHandle(b); }
         if (!ok || !MoveFileExW(tmp.c_str(), backup.c_str(), MOVEFILE_REPLACE_EXISTING)) {
             DeleteFileW(tmp.c_str()); CloseHandle(f);
-            Log("Menu data: could not write the backup; Common.pkz left alone");
-            return;
+            Log("Menu data: could not write the backup; %ls.pkz left alone", name);
+            return false;
         }
     }
     // New blocks first, then the header and first block that make them part of the package.
@@ -157,14 +161,20 @@ void PkzPatchApply() {
     bool good = readOk && (uint64_t)sz.QuadPart == P.newSize && Crc32(head.data(), headLen) == P.newCrc;
     if (!good) {
         // put the original back
-        Log("Menu data: the patched Common.pkz did not check out; restoring it");
+        Log("Menu data: the patched %ls.pkz did not check out; restoring it", name);
         std::vector<uint8_t> orig;
         if (ReadFileAll(backup, orig) && orig.size() > 4) { WriteAt(f, 0, orig.data() + 4, (DWORD)orig.size() - 4); Truncate(f, P.origSize); }
         CloseHandle(f);
-        Log("Menu data: writing Common.pkz failed (error %lu); original kept", GetLastError());
-        return;
+        Log("Menu data: writing %ls.pkz failed (error %lu); original kept", name, GetLastError());
+        return false;
     }
     CloseHandle(f);
-    g_nativeData = true;
-    Log("Menu data: added the new settings rows to Common.pkz (original header saved in ASMReborn\\backup)");
+    Log("Menu data: added %s to %ls.pkz (original header saved in ASMReborn\\backup)", what, name);
+    return true;
+}
+
+// Called from DllMain, before the game opens its data.
+void PkzPatchApply() {
+    g_nativeData = ApplyOne(L"Common", "the new settings rows and main menu words");
+    g_pauseData = ApplyOne(L"BaseGameplay", "the pause menu's QUIT GAME row");
 }

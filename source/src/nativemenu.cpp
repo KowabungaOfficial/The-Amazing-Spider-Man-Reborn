@@ -143,9 +143,10 @@ static const Item kVideo[] = {
         [] { return g_cfg.camCenter; }, [](int v) { g_cfg.camCenter = v; return false; }},
     {"ASMR_CAM_COMBAT", OnOff, [] { return g_cfg.camCombatCenter; }, [](int v) { g_cfg.camCombatCenter = v; return false; }},
     {"ASMR_CAM_STAND_ZOOM", OnOff, [] { return g_cfg.camStandZoom; }, [](int v) { g_cfg.camStandZoom = v; return false; }},
-    {"ASMR_LIP_SYNC", [](Choice* c) { int m = 0; for (int v = -60; v <= 200; v += 20) { char k[24];
+    // -60 to 200 ms in steps of 20, and 10 ms (the default) between 0 and 20; the row shows the nearest choice
+    {"ASMR_LIP_SYNC", [](Choice* c) { int m = 0; for (int v = -60; v <= 200; v += v == 0 ? 10 : v == 10 ? 10 : 20) { char k[24];
                                        if (v < 0) snprintf(k, 24, "ASMR_MS_M%d", -v); else snprintf(k, 24, "ASMR_MS_%d", v); C(c[m++], v, k); } return m; },
-        [] { return (int)lroundf(g_cfg.lipSyncMs / 20.f) * 20; }, [](int v) { g_cfg.lipSyncMs = v; return false; }},
+        [] { return g_cfg.lipSyncMs; }, [](int v) { g_cfg.lipSyncMs = v; return false; }},
     // Anti-aliasing: what the game's FXAA pass draws, and with SMAA Ultra two supersampling steps (the render
     // scale: 140% is about twice the pixels, 200% four times). Leaving a supersampling step puts the scale back.
     {"ASMR_ANTI_ALIASING", [](Choice* c) { C(c[0], 0, "ASMR_OFF"); C(c[1], 1, "ASMR_FXAA"); C(c[2], 6, "ASMR_FXAA_ULTRA"); C(c[3], 2, "ASMR_SMAA_LOW");
@@ -219,7 +220,7 @@ static int ValueString(const Item& it) {
 }
 static void Defaults(int pg) {
     if (pg == 0) {
-        g_cfg.vsync = 1; g_cfg.fpsCap = 0; g_cfg.fov = 0.f; g_cfg.aaMode = 6; g_cfg.taaSharp = 0.5f; g_cfg.fovLockCutscenes = 1;
+        g_cfg.vsync = 1; g_cfg.fpsCap = 0; g_cfg.fov = 0.f; g_cfg.aaMode = 8; g_cfg.taaSharp = 0.5f; g_cfg.fovLockCutscenes = 1; g_cfg.lipSyncMs = 10;
         g_cfg.camCenter = 1; g_cfg.camCombatCenter = 1; g_cfg.camStandZoom = 1;
         g_cfg.motionBlur = 1; g_cfg.dof = 1; g_cfg.bloom = 1; g_cfg.vignetteOn = 0; g_cfg.chromaOn = 0;
     } else {
