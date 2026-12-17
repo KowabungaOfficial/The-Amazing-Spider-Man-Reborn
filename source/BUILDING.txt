@@ -442,7 +442,9 @@ Design notes
       that first part and keeps its size: six entity objects are added to
       section 0x4 (a row and an options part copied from
       HUDSettingMenu_Marker / _Marker_Options, an options part for the
-      brightness row, three titles copied from HUDSettingMenu_Controls_Title;
+      brightness row, three titles copied from HUDSettingMenu_Controls_Title,
+      in rows.json's order (CONTROLLER, VIDEO, GRAPHICS: nativemenu.cpp's
+      kOrder steps through the tabs in the same order);
       each title hangs from the one above at its bone Helper_Next, and the
       ones below GAME (HUDSettingMenu_Audio_Title 0x37b34e20,
       _Controls_Title 0x6e7b9135 and the new ones) are raised tab_lift_z

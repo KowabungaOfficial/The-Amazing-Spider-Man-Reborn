@@ -169,8 +169,8 @@ Settings (main menu or pause menu), or F1 / Back + Start for the mod's own menu.
 | --- | --- |
 | VIDEO | Resolution, aspect ratio, render scale, display mode, VSync, frame rate, field of view, cutscene FOV lock, camera auto-center (Off, Slow, Normal), auto-center in fights, zoom in when standing, lip sync, anti-aliasing (Off, FXAA, FXAA Ultra, SMAA Low to Ultra, Temporal SMAA, TAA, SMAA + SSAA 2x or 4x), TAA sharpness, motion blur, depth of field, bloom, vignette, chromatic aberration |
 | GRAPHICS | Quality preset, texture filtering, shadow quality, shadow resolution, character shadows, ambient occlusion, light shafts, god rays, particles, level of detail, city life density, heat haze, halo glow, lens flare, Web Rush overlay, HUD at screen edges |
-| CONTROLLER | The button for each of Jump, Attack, Web-Shoot / Web-Grab, Dodge / Interact, Web-Swing, Web-Rush, Web-Retreat, Photo mode and Cell phone |
 | CONTROLS (the game's own) | Controls scheme: the keyboard and mouse keys (Q / E for the KEYBOARD/MOUSE page), camera sensitivity, inversion, vibration |
+| CONTROLLER (below CONTROLS) | The button for each of Jump, Attack, Web-Shoot / Web-Grab, Dodge / Interact, Web-Swing, Web-Rush, Web-Retreat, Photo mode and Cell phone |
 | F1 menu | All of the above, plus post-processing, controller settings and fixes |
 
 The tabs are in all six of the game's languages, and work with a controller, the keyboard and the mouse (point at a
