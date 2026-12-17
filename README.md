@@ -122,9 +122,11 @@ Features
   floor's fine detail measured 93 (no anti-aliasing 111, the old TAA 22). Both temporal modes shift the world's draws
   at the Direct3D level (Game.exe is not changed); their shaders are made once in the background and kept in
   `ASMReborn/cache`.
-- **Saves:** save right where you are (F1 menu, Saves, or F5) as a second save next to the game's autosave, written
-  by the game in its own format, and choose whether CONTINUE plays from the autosave or from your save; with your save,
-  Spider-Man is put back where you saved.
+- **LOAD GAME and copies of the autosave:** the main menu reads CONTINUE, LOAD GAME, NEW GAME, SETTINGS, MISC, QUIT
+  GAME (EXTRAS and CHALLENGES are under MISC). The mod keeps a copy of the game's save each time it saves: the current
+  autosave and the two before it, in `ASMReborn/saves`. LOAD GAME lists them under CURRENT AUTOSAVE and PREVIOUS
+  AUTOSAVES with the date and time of each, asks with the game's own YES / NO box, and plays from the one you choose, so
+  you can go back if something goes wrong. In the game's own menus and six languages.
 - **Shadows:** shadow resolution up to 8192 for every light's own shadow (the shadow map is twice that each way, as each
   light has a quarter of it). Sharp character shadows: every shadowed light uses its whole part of the shadow map (the
   game used a quarter or half of it for most lights), so shadows cast onto characters have 2 to 4 times the detail. The shadow bias follows the resolution, so

@@ -96,33 +96,58 @@ Design notes
     - saves (1.10, saves.cpp): GameLogic's SaveGameManager (event handler
       0x10160d00: "Save" 0x63f3d76a -> 0x10160ad0, "Load" 0x139309a9 ->
       0x10160c10, "SaveGameReset" 0xbc0c941a; event names are the engine's
-      hash, CRC-32 of the upper-cased name kept above 0x41a). A save request
-      is 0x1007abb0(object) (checks bytes 0x104e2314 != 0 and 0x104e22e7 ==
-      0, then sends or posts the event to [0x10491bd4]); the save state
-      0x101bd780 copies the progress (0x10495208) into a 0x10310-byte buffer
-      and writes it through the engine's file table [0x104e2440]+0x60 under
-      the name at 0x1047d62c ("asm_save.fpop", also read by 0x101bc440,
-      0x101bc698 and the existence check at 0x101bc4bb). Loading is
-      0x10402300 (ecx = object); the main menu (HUDMainMenu, vtable
-      0x1048386c, events 0x1040dce0, destructor 0x1040b6d0) asks for it from
-      0x10403010 the first time it comes up, after a reset; QUIT TO MAIN MENU
-      only saves; RESTART reads nothing. The manager's state record (12 bytes
-      at +0x10 or [+0x10]+12*[+0x0f]: state, next state, sub-machine, value)
-      must be 0xff / sub idle for a request to be taken. Your save: those 14
-      bytes say "asm_slot.fpop" while the manager writes or reads it (changed
-      back once the manager is idle again, or after 1.5 s if it never took
-      the request). The file list for the existence check is [0x104e2440]+0xc
-      (count) and +0x10 (name). Player: handle at 0x104f7af8 (getter
-      0x100088c0); [0x104e2420]+0x38(handle, 0, row0, row1, row2, place)
-      gives the transform (rows 16 bytes apart, y up); teleport is the
-      "TeleportHero" event 0xde9bd958 posted to the player with a 4x4 matrix
-      (rows 0-2 the axes, row 3 the place), [0x104e2434]+0x24(handle, 0, ev,
-      msg, 0x40, -1), as the game's scripts do (0x103603fd). The work runs on
-      GameLogic's thread, from the camera manager's (0x101877d0) and the
-      loading screen's (0x10150820) events, at most every 10 ms.
-      dbgSaveProbe=1 logs it and uses asm_test.fpop and
-      saves\test-yoursave.txt instead; Ctrl+F11 then switches CONTINUE's
-      choice
+      hash, CRC-32 of the upper-cased name kept above 0x41a). The save
+      state 0x101bd780 fills a 0x10310-byte buffer ([state + 0x24], from
+      [0x104e2440]+0x18): +0 0x13, +4 0x10310, +0x0a the save time
+      (year word, month, day, weekday, hour, minute, second; local), +0x20
+      the progress (0x10495208, copied by 0x10160830), then writes it with
+      [0x104e2440]+0x60 under the name at 0x1047d62c ("asm_save.fpop"; the
+      file is the engine's 0x2034-byte header "RGMH" and this buffer). The
+      copies are taken after 0x101bd780 returns with a new buffer, and kept
+      as ASMReborn\saves\current / previous-1 / previous-2.asmrsave
+      ("ASMRSAVE", version, size, then the buffer), written on a thread of
+      their own; saves less than 2 minutes apart update the current copy,
+      the first of a session always moves the others down. Reading: the
+      main menu asks once (0x10402300, ecx = object, from 0x10403010; it
+      needs bytes 0x104e2314 != 0 and 0x104e22e7 == 0), the manager reads
+      the file, and 0x101bc820 gives the buffer ([0x104e2440]+0x1c, its
+      size in the caller's frame) to 0x101607b0 (buffer in eax) after
+      checking +0 and +4. A thunk there sees every read: the main menu's
+      own read becomes the current copy when it differs; for LOAD GAME the
+      copy is put into the buffer (only when +0 and +4 match) before
+      0x101607b0 uses it. The manager's state record (12 bytes at +0x10 or
+      [+0x10]+12*[+0x0f]: state, next state, sub-machine, value) must be
+      0xff / sub idle for a request to be taken.
+      The main menu (HUDMainMenu, factory 0x1040b1b0, vtable 0x1048386c,
+      events 0x1040dce0, destructor 0x1040b6d0): six rows {entity, action}
+      at +0x50 + 8 * row (CONTINUE 0x1040d390, NEW GAME 0x1040d490,
+      SETTINGS 0x1040d590, EXTRAS 0x1040d520, CHALLENGES 0x1040d690, QUIT
+      GAME 0x1040d6a0, called as thiscall from 0x1040c631); selected row
+      +0xd0, input cool-down +0xd4, active +0x162; +0x160 the game has a
+      save (CONTINUE is taken out with [0x104e2420]+0x74(row, 0, 0) and
+      stepped over), +0x163 CHALLENGES (row 4 hidden with
+      [0x104e23d8]+0x78(row, 0, alpha 0) by 0x1040dbb0, called from
+      0x1040c440). Text child +0xb0 (on / off animations +0xb4 / +0xb8),
+      bar child +0xbc (+0xc0 / +0xc4), mark +0xc8 and star +0xcc
+      ([0x104e23d8]+0x12c(row, 0, mark, star or mark)). The list state's
+      update is 0x1040c540; the words are set by 0x1040bf40 (from event
+      0x705598e1). Pages: the rows get other words and actions; hidden rows
+      alpha 0, titles and empty copies 0.45; the update hook steps over
+      rows that can't be chosen, handles back (input 0x3c) and keeps the
+      alphas; mouse event 0xa8 (data[0] the entity) is given -1 for those
+      rows. Text made at run time goes through [0x104e23d8]+0x19c (the
+      engine copies it; 0x138 takes only the game's own strings). The
+      YES / NO box is NEW GAME's (0x1040cdb1): {self Lookup(0x80000001),
+      title, text, yes 0x85181865, no 0xc94021db, 0, 1, 0} sent as
+      0x49b34b5 to [menu + 0x20]; the answer is event 0x5a923663 to the
+      menu, data[0] 0 for YES (Escape answers too). Coming back from
+      SETTINGS / EXTRAS / CHALLENGES (event 0xdf193fc3) the menu undoes the
+      screen by +0xd0 in its own row order (2 0x1040d8f0, 3 0x1040d9c0,
+      4 0x1040dac0), so +0xd0 is set to that for the call. After a copy is
+      read, CONTINUE's action runs from the update half a second later.
+      The read request runs on GameLogic's thread from the camera
+      manager's (0x101877d0) and the loading screen's (0x10150820) events.
+      dbgSaveProbe=1 logs it and keeps the copies in ASMReborn\saves-test
     - camera options (1.10, camera.cpp): camera parameter blocks (chunk
       0x1391 v6) are kept in the table at 0xae31a4 (buckets, count, entries
       {data, refs, id, next}; the loader 0x55aac0 stores the block after its

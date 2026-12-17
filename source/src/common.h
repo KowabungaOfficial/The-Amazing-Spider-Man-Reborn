@@ -123,8 +123,6 @@ struct Settings {
     int   swapAB      = 0;
     int   menuCombo   = 1;     // 1 = Back+Start, 2 = L3+R3, 0 = keyboard only
     // fixes / advanced
-    int   quickSaveKey = 1;   // F5 saves your save (ASMReborn's second save) during play
-    int   saveSpot = 1;       // your save keeps where you stood, and CONTINUE puts you back there
     int   skipIntros  = 1;
     int   skipLauncher = 1;
     int   autoLaa      = 1;     // set the 4GB flag on Game.exe automatically
@@ -180,17 +178,7 @@ void PkzPatchApply();
 void NativeMenuInstall(HMODULE gameLogic);
 void CutsceneInstall(HMODULE gameLogic);
 void SavesInstall(HMODULE gameLogic);
-void SavesFrame();
 void SavesLogicTick();
-bool SavesReady();
-bool SavesInGame();
-int  SavesSlotKnown();
-const char* SavesWhen();
-bool SavesHasPlace();
-bool SavesFromSlot();
-void SavesSetFromSlot(bool on);
-void SavesRequestSave();
-const char* SavesStatus();
 void CutsceneFrame();
 bool CutsceneActive();
 bool LoadingScreenUp();

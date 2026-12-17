@@ -549,44 +549,6 @@ static void TabFixes() {
     if (ImGui::Button("Open mod folder")) ShellExecuteW(nullptr, L"open", g_modDir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 }
 
-static void TabSaves() {
-    if (!SavesReady()) {
-        ImGui::TextWrapped("Saving from the mod isn't available with this version of the game (GameLogic.dll is not the known one).");
-        return;
-    }
-    ImGui::TextWrapped("The game saves on its own at checkpoints (its autosave). Your save is a second save, made when you choose: "
-                       "the game writes it the same way, next to its own, and it keeps where Spider-Man stood.");
-    ImGui::SeparatorText("Your save");
-    const char* when = SavesWhen();
-    int known = SavesSlotKnown();
-    if (when && known != 0) ImGui::Text("Saved %s%s", when, SavesHasPlace() ? ", with where you stood" : "");
-    else if (known == 1) ImGui::Text("Saved (no details: ASMReborn\\saves\\yoursave.txt is missing)");
-    else ImGui::TextDisabled("No save yet");
-    bool can = SavesInGame();
-    ImGui::BeginDisabled(!can);
-    if (ImGui::Button(when || known == 1 ? "Save now (replaces your save)" : "Save now")) SavesRequestSave();
-    ImGui::EndDisabled();
-    Tip("Saves the game right now as your save. The game's autosave is left as it is. Works while you play: not in the main "
-        "menu, on a loading screen or in a cutscene.");
-    if (!can) { ImGui::SameLine(); ImGui::TextDisabled("(while you play)"); }
-    Check("F5 saves too", &g_cfg.quickSaveKey, "Press F5 during play to save your save.");
-    Check("Put me back where I saved", &g_cfg.saveSpot,
-          "The game's saves keep the story's progress, not where you stand: it always starts you at the last checkpoint. With "
-          "this on, your save also keeps where you stood, and loading it moves Spider-Man there once the loading screen is gone. "
-          "If the ground there isn't loaded and he falls, he goes back to the checkpoint.");
-    ImGui::SeparatorText("Loading");
-    bool slot = SavesFromSlot();
-    if (ImGui::RadioButton("CONTINUE plays from the game's autosave", !slot)) SavesSetFromSlot(false);
-    ImGui::BeginDisabled(known != 1);
-    if (ImGui::RadioButton("CONTINUE plays from your save (once)", slot)) SavesSetFromSlot(true);
-    ImGui::EndDisabled();
-    ImGui::TextWrapped("In the main menu: choose here, close this menu, then CONTINUE. While playing: choose here, then pause and "
-                       "QUIT TO MAIN MENU, then CONTINUE. It applies to that one CONTINUE: the game's autosave is kept as it is, "
-                       "and the game goes on autosaving at checkpoints from there.");
-    const char* st = SavesStatus();
-    if (*st) { ImGui::Spacing(); ImGui::TextColored(ImVec4(1.f, 0.85f, 0.4f, 1.f), "%s", st); }
-}
-
 static void TabAbout() {
     ImGui::Text("%s %s", ASMR_NAME, ASMR_VERSION);
     ImGui::TextWrapped("Modern PC fixes and options for The Amazing Spider-Man (2012).");
@@ -722,7 +684,7 @@ void MenuDraw(IDirect3DDevice9* dev) {
             if (ImGui::BeginTabBar("tabs")) {
                 struct { const char* name; void (*fn)(); } tabs[] = {
                     {"Display", TabDisplay}, {"Performance & FOV", TabPerformance}, {"Graphics", TabGraphics},
-                    {"Post-processing", TabPostFx}, {"Controller", TabController}, {"Saves", TabSaves}, {"Fixes", TabFixes}, {"About", TabAbout}};
+                    {"Post-processing", TabPostFx}, {"Controller", TabController}, {"Fixes", TabFixes}, {"About", TabAbout}};
                 const int nTabs = (int)(sizeof(tabs) / sizeof(tabs[0]));
                 static int curTab = 0;
                 int force = -1;

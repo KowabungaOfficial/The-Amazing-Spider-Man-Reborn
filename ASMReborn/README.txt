@@ -79,26 +79,31 @@ NEW IN 1.10
   while the game runs (Temporal SMAA shows SMAA Ultra until it is ready)
   and kept in ASMReborn\cache, so after that it is there at once. Every
   anti-aliasing shader is kept there the same way.
-- Saves: save right where you are, and choose whether CONTINUE plays from
-  the game's autosave or from your save (F1 menu, Saves; F5 saves too).
-  The game saves on its own at checkpoints, and its save holds the story's
-  progress but not where you stand, so it always starts you at the last
-  checkpoint. Your save is a second save, written by the game itself in
-  its own format, in the same place as its own (asm_slot.fpop beside
-  asm_save.fpop), at the moment you choose; the game's autosave is left as
-  it is. Where you stood is kept with it, in
-  ASMReborn\saves\yoursave.txt, and when you play from your save,
-  Spider-Man is moved there with the game's own teleport once the loading
-  screen is gone (if he would drop far below that spot, he goes back to
-  where the game put him; a spot more than 300 m from it is left alone).
-  To play from your save: in the main menu, choose "your save" in F1,
-  Saves, then CONTINUE; while playing, choose it, then QUIT TO MAIN MENU
-  and CONTINUE. It applies to that one CONTINUE; the game goes on
-  autosaving at checkpoints from there. Saving works while you play (not
-  in menus, on a loading screen or in a cutscene). Tested in the Oscorp
-  corridor: saved at the far end, started again, and CONTINUE from your
-  save put Spider-Man back at the far end, where the game's autosave starts
-  him at the near end.
+- LOAD GAME and copies of the autosave. The main menu now reads CONTINUE,
+  LOAD GAME, NEW GAME, SETTINGS, MISC, QUIT GAME; EXTRAS and CHALLENGES are
+  under MISC (with BACK, and the star for new extras on MISC and EXTRAS).
+  Each time the game saves (at checkpoints and when you QUIT TO MAIN
+  MENU), the mod keeps a copy of that save in ASMReborn\saves: the current
+  autosave and the two saves before it. LOAD GAME lists them under CURRENT
+  AUTOSAVE and PREVIOUS AUTOSAVES with the date and time each was saved
+  (in Windows' date and time format). Choosing one asks "Are you sure you
+  want to load the current autosave?" (or "the previous autosave"), in the
+  game's own YES / NO box, and YES plays from it; it becomes the game's
+  save the next time the game saves, and the copies move down as usual.
+  So if something goes wrong in your game, you can go back to the save
+  before it, or the one before that. Saves made less than two minutes
+  apart count as one (the current copy is updated), so a checkpoint
+  followed by QUIT TO MAIN MENU doesn't push out an older copy; the first
+  save of each session always makes a new copy. The first time the game
+  starts with this version, its save becomes the current copy. Everything
+  is in the game's own menus, in its six languages, with keys, controller
+  or mouse. LOAD GAME loads over the game's own save, so it needs that
+  save to be there: if it is gone, start NEW GAME, and once the game has
+  saved, LOAD GAME can bring a copy back. Tested: the current copy and both
+  previous copies loaded from the main menu and played from there, twice
+  in one session; after QUIT TO MAIN MENU the copies had moved down as
+  described; SETTINGS, EXTRAS, CHALLENGES and NEW GAME open and come back
+  as before.
 - Camera auto-centering (VIDEO tab: CAMERA AUTO-CENTER, and the F1 menu,
   Performance & FOV): on foot the camera turns back behind Spider-Man as
   he runs. SLOW (the new default) turns it at half the game's speed, so it
@@ -330,9 +335,11 @@ starts normally:
     32-bit game can use 4 GB of memory (fewer random crashes). The original
     is kept as Game.exe.4gb-backup, and the game restarts once into the
     patched copy. (ASMReborn\4GB-Patch.exe still does the same by hand.)
-  - the Settings menu tabs: the new tabs' data goes into Data\Common.pkz.
-    Only its first 0.5 MB changes; those original bytes are kept in
-    ASMReborn\backup.
+  - the Settings menu tabs and the main menu's new words (LOAD GAME,
+    MISC): their data goes into Data\Common.pkz. Only its first 0.5 MB
+    changes; those original bytes are kept in ASMReborn\backup. With this
+    turned off, the main menu stays the game's own (the autosave copies
+    are still kept).
 Both can be turned off in the mod's menu (Fixes tab).
 
 UNINSTALL
@@ -501,10 +508,9 @@ Anti-aliasing
     ASMReborn\cache
 
 Saves
-  - Your save: save right where you are (F1 menu, Saves, or F5), next to
-    the game's own autosave, in the game's own format and storage
-  - CONTINUE plays from the game's autosave or from your save (F1 menu,
-    Saves); with your save, Spider-Man is put back where you saved
+  - LOAD GAME in the main menu: the current autosave and the two saves
+    before it, with the date and time of each (copies kept in
+    ASMReborn\saves); EXTRAS and CHALLENGES are under MISC
 
 Post-processing (instant, with a before/after split view)
   - Looks: Clean, Vivid, Cinematic, Comic Book, Noir, Golden Hour, Night City
