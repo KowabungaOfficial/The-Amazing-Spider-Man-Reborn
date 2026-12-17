@@ -16,7 +16,7 @@
 #include <vector>
 
 #define ASMR_NAME    "Amazing Spider-Man Reborn"
-#define ASMR_VERSION "1.12"
+#define ASMR_VERSION "1.13"
 
 // ---------------------------------------------------------------- logging
 void Log(const char* fmt, ...);

@@ -1,4 +1,4 @@
-Amazing Spider-Man Reborn 1.12
+Amazing Spider-Man Reborn 1.13
 ==============================
 
 Modern PC fixes and options for The Amazing Spider-Man (2012, Beenox).
@@ -6,8 +6,23 @@ Modern PC fixes and options for The Amazing Spider-Man (2012, Beenox).
 All settings are in the game: press F1, or Back + Start on a controller
 (Share + Options on PlayStation). The menu works with a controller,
 keyboard or mouse. The video and graphics settings are also in the game's
-own Settings menu, in new tabs (VIDEO, GRAPHICS and CONTROLLER), in all six
+own Settings menu, in new tabs (CONTROLLER, VIDEO and GRAPHICS), in all six
 of the game's languages.
+
+
+NEW IN 1.13
+-----------
+- The CONTROLLER tab is now right below CONTROLS in the Settings menu, so
+  the tabs read GAME, AUDIO, CONTROLS, CONTROLLER, VIDEO, GRAPHICS (the
+  keyboard and controller go through them in that order too).
+- Fixed: after moving the mouse up and down over the Settings tabs, GAME
+  could stop lighting up and could not be chosen with the mouse (after
+  going from VIDEO, GRAPHICS or CONTROLLER to AUDIO or CONTROLS).
+- Fixed: with the mouse pointer resting on a tab's name, the keyboard or
+  controller could not move off that tab (going to VIDEO, GRAPHICS or
+  CONTROLLER jumped back to the tab under the pointer). The tab under a
+  still pointer now only counts while the mouse is the device used last,
+  or when you click it, as with the game's own tabs.
 
 
 NEW IN 1.12
