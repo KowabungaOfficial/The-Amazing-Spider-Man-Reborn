@@ -285,8 +285,10 @@ static uint8_t* s_self = nullptr;
 template<class T> static T& F(uint32_t off) { return *(T*)(s_self + off); }
 
 // Which tab the Settings screen shows: 0 GAME, 1 AUDIO, 2 CONTROLS (the game's own), 3 VIDEO, 4 GRAPHICS,
-// 5 CONTROLLER.
+// 5 CONTROLLER. They are listed (and stepped through) in the order of kOrder: CONTROLLER sits right below CONTROLS
+// (the order of the titles in rows.json).
 static int s_vtab = 0;
+static const int kOrder[6] = {0, 1, 2, 5, 3, 4};
 static int Page() { return s_vtab >= 3 && s_vtab < 3 + kPages ? s_vtab - 3 : -1; }
 static bool s_pageShown = false;            // the GAME tab's rows show a page now
 static int s_sel[kPages], s_off[kPages];    // selected setting and first row shown, per page
@@ -615,8 +617,9 @@ static void TitleAnim(uint8_t* c, int title, bool on) {
 
 extern "C" int __cdecl AsmrTabStep(uint8_t* c, int dir) {
     SyncVtab(c);
-    int before = EngineTab(s_vtab);
-    SetVtab(c, ((s_vtab + (dir > 0 ? 1 : -1)) % (3 + kPages) + 3 + kPages) % (3 + kPages));
+    int before = EngineTab(s_vtab), pos = 0;
+    while (pos < 3 + kPages && kOrder[pos] != s_vtab) ++pos;
+    SetVtab(c, kOrder[(pos % (3 + kPages) + (dir > 0 ? 1 : -1) + 3 + kPages) % (3 + kPages)]);
     int after = EngineTab(s_vtab);
     if (before == 0 && after == 0) ApplyContent();   // the game shows the same panel again: new content now
     return after;
@@ -664,6 +667,17 @@ static void __fastcall Hk_List(uint8_t* c, void* edx, int arg) {
     o_List(c, edx, arg);
 }
 
+// Whether the mouse is the device used last (and when it last moved): from the game's own DirectInput reads (real
+// movement only, not the pointer being placed); the pointer's position is used only if the game never reads the
+// mouse that way.
+static DWORD MouseTime() {
+    static POINT s_cur = {-1, -1}; static DWORD s_curMoved = 0;
+    POINT cp;
+    if (GetCursorPos(&cp) && (cp.x != s_cur.x || cp.y != s_cur.y)) { s_cur = cp; s_curMoved = GetTickCount(); }
+    return g_lastMouseMove ? g_lastMouseMove : ((int)(s_curMoved - g_lastPadKey) > 400 ? s_curMoved : 0);
+}
+static bool MouseLast(DWORD mouseT) { return mouseT && (int)(mouseT - g_lastPadKey) > 0; }
+
 static int __fastcall Hk_CEvent(uint8_t* c, void* edx, uint32_t ev, void* data) {
     if (ev == 0xb1c2860a) {                     // the screen opens (0x10154ef0): the game starts on its GAME tab
         if (c == s_cont && s_vtab != 0) SetVtab(c, 0);
@@ -688,15 +702,10 @@ static int __fastcall Hk_CEvent(uint8_t* c, void* edx, uint32_t ev, void* data) 
         static int s_pendHit = -2; static DWORD s_pendT = 0;
         // Mouse only: the hover behaviour acts while the mouse is the device used last and is moving (it moved in the
         // last 250 ms). A controller or the keyboard still has to choose a tab (A / Enter), even with the pointer
-        // resting on the rows, and after Esc or B a resting pointer does not enter the tab again. The mouse's
-        // movement comes from the game's own DirectInput reads (real movement only, not the pointer being placed);
-        // the pointer's position is used only if the game never reads the mouse that way.
-        static POINT s_cur = {-1, -1}; static DWORD s_curMoved = 0;
-        POINT cp;
+        // resting on the rows, and after Esc or B a resting pointer does not enter the tab again (MouseTime).
         DWORD nowT = GetTickCount();
-        if (GetCursorPos(&cp) && (cp.x != s_cur.x || cp.y != s_cur.y)) { s_cur = cp; s_curMoved = nowT; }
-        DWORD mouseT = g_lastMouseMove ? g_lastMouseMove : ((int)(s_curMoved - g_lastPadKey) > 400 ? s_curMoved : 0);
-        bool mouseLast = mouseT && (int)(mouseT - g_lastPadKey) > 0;
+        DWORD mouseT = MouseTime();
+        bool mouseLast = MouseLast(mouseT);
         bool moving = mouseLast && nowT - mouseT < 250;
         if (!mouseLast) s_pendHit = -2;
         if (g_cfg.dbgTaaKeys) {
@@ -735,9 +744,16 @@ static int __fastcall Hk_CEvent(uint8_t* c, void* edx, uint32_t ev, void* data) 
     }
     if (ev == 0xa8 && data && c == s_cont && c == s_titlesFor && CF<uint8_t>(c, 0xa5) && s_gameTitle != -1) {
         int hit = ((int*)data)[1];
-        int target = hit == -1 ? -1 : hit == s_title[0] ? 3 : hit == s_title[1] ? 4 : hit == s_title[2] ? 5 : (hit == s_gameTitle && Page() >= 0) ? 0 : -1;
+        // GAME's title is the mod's to handle whenever the game's first tab holds another title (a page is shown,
+        // or one was before AUDIO or CONTROLS): the game would not know GAME's title then
+        SyncVtab(c);
+        int target = hit == -1 ? -1 : hit == s_title[0] ? 3 : hit == s_title[1] ? 4 : hit == s_title[2] ? 5 :
+                     (hit == s_gameTitle && (Page() >= 0 || CF<int>(c, 0x44) != s_gameTitle)) ? 0 : -1;
+        // A pointer resting on a title only counts while the mouse is the device used last (or on a click), as with
+        // the game's own titles: the keyboard and the controller can then move to another tab under a still mouse
+        // (they used to be pulled back to the title under it every frame).
+        if (target >= 0 && !MouseLast(MouseTime()) && !Pressed(2, -1)) target = -1;
         if (target >= 0) {
-            SyncVtab(c);
             int e = CF<int>(c, 0xa0);
             if (e != 0) {
                 // from AUDIO or CONTROLS: the game switches to its first tab, which shows the chosen one
@@ -757,7 +773,16 @@ static int __fastcall Hk_CEvent(uint8_t* c, void* edx, uint32_t ev, void* data) 
             return 1;
         }
     }
-    return o_CEvent(c, edx, ev, data);
+    // The game's own switch to AUDIO or CONTROLS (the mouse on their titles): the game's first tab gets GAME's
+    // title and header back. Left with a page's title, GAME's own title was not one of the game's tabs any more,
+    // so the mouse could no longer choose or light it.
+    int shownBefore = CF<int>(c, 0xa0);
+    int r = o_CEvent(c, edx, ev, data);
+    int shownAfter = CF<int>(c, 0xa0);
+    if (ev == 0xa8 && c == s_cont && s_gameTitle != -1 && shownBefore == 0 && (shownAfter == 1 || shownAfter == 2) &&
+        CF<int>(c, 0x44) != s_gameTitle)
+        SetVtab(c, shownAfter);
+    return r;
 }
 
 // ------------------------------------------------------------------ install

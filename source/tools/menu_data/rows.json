@@ -9,9 +9,9 @@
  "bg_offset_z": -0.1,
  "row4_options": "ASMReborn_Row_Brightness_Options",
  "titles": [
+  "ASMReborn_Controller_Title",
   "ASMReborn_Video_Title",
-  "ASMReborn_Graphics_Title",
-  "ASMReborn_Controller_Title"
+  "ASMReborn_Graphics_Title"
  ],
  "settings_raise_z": 0.0,
  "tab_lift_z": 0.08
