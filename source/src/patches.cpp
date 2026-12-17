@@ -144,9 +144,13 @@ static void RenderFlagsFrame() {
 // and the HUD (which the game draws as small 3D scenes) were all squeezed into the wrong shape and then
 // stretched across the screen. The real shape of the picture is written there instead; the cameras read it
 // every frame. HUD and menus then keep their proportions and sit in the middle of a wide screen.
+// Aspect ratio 21:9 or 32:9 (settings): that shape instead of the picture's, for a screen of that shape whatever
+// the resolution (64:27, as 2560x1080, for 21:9).
+int g_aspectApplied = 4;
+float CameraShape() { float a = *(volatile float*)0xb6c6a0; return a > 0.2f && a < 10.f ? a : g_aspect; }
 static void AspectFix() {
     if (!g_cfg.aspectFix || g_bbW <= 0 || g_bbH <= 0 || g_cfg.dbgNoPatches) return;
-    float a = (float)g_bbW / (float)g_bbH;
+    float a = g_aspectApplied == 5 ? 64.f / 27.f : g_aspectApplied == 6 ? 32.f / 9.f : (float)g_bbW / (float)g_bbH;
     volatile float* t = (volatile float*)0xb6c6a0;
     volatile uint8_t* r = (volatile uint8_t*)0xa86288;
     volatile float* r8 = (volatile float*)(r + 8);

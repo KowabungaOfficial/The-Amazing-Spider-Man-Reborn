@@ -12,6 +12,29 @@ game's languages.
 
 NEW IN 1.10
 -----------
+- Web Rush view with a wider field of view or on an ultrawide screen:
+  holding Web Rush shows the world from inside Spider-Man's mask, a tint
+  with two eye holes and hex-patterned lenses. The game keeps that view
+  about 1.9 m in front of the camera, made for its own field of view on a
+  16:9 screen. With a wider field of view (the FOV setting goes up to 120)
+  or on an ultrawide screen its edges showed: hard edges, light strips
+  along the sides and the bottom, and the lenses shrunk into the middle of
+  the picture. The mod now draws it as the game would at its own field of
+  view, stretched across the width on screens wider than 16:9. Checked at
+  4K (16:9) with a field of view of 120 and in a 3440x1440 window. On by
+  default; "Fit the Web Rush overlay to the screen" in the F1 menu
+  (Graphics) or screenFxFit=0 in ASMReborn.ini turns it off.
+- Web Rush overlay switch (GRAPHICS tab: WEB RUSH OVERLAY, and the F1
+  menu): turns that mask view off. Web Rush then shows the world as it is,
+  with the game's Web Rush colours, the slow motion and the target markers.
+  webRushOverlay=0 in ASMReborn.ini.
+- Aspect ratio in the game's own Settings (VIDEO tab: ASPECT RATIO): AUTO,
+  5:4, 4:3, 16:10, 16:9, 21:9 and 32:9. AUTO follows the resolution, so
+  21:9, 32:9 and every other shape come out right; it is the choice for
+  nearly every screen. The others tell the game the screen has that shape
+  whatever the resolution (21:9 is 64:27, as 2560x1080): on a screen of
+  another shape the picture looks squeezed or stretched. Applies the next
+  time the game starts. The F1 menu (Display) has the same choices.
 - Light through walls in Oscorp: the lab lights showed through the walls
   around the BioDome lab, so the robot's shadow appeared on the corridor
   floor and walls outside the lab glass, and teal light lit the corridor
@@ -211,6 +234,8 @@ Renderer
 Display
   - Any resolution, including 4K and ultrawide, with the correct aspect
     ratio and field of view instead of a stretched picture
+  - Aspect ratio setting (VIDEO tab and F1): AUTO, 5:4, 4:3, 16:10, 16:9,
+    21:9 or 32:9
   - Ultrawide and other non-16:9 screens: menus, text, the HUD, loading
     screens and videos keep their 16:9 shape, centred, instead of being
     stretched to the screen's width (the game took its screen shape from

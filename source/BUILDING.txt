@@ -83,6 +83,27 @@ Design notes
       25 m) is sent as (-0.2, 2.6: full to 8 m, none at 13 m). The lab ends
       about 10.5 m from the lamp, the nearest corridor floor is 12.8 m away.
       lightLeakFix=0 turns it off
+    - Web Rush view (1.10, shaders.cpp ScreenOverlay): the mask seen from
+      inside (VFX_FullScreenWebRushMask: ps a7f37da9, texture 512x256 DXT5,
+      alpha blended; its lenses ps e356b6e7 with a reflection cube map,
+      added) is a mesh about 1.9 m in front of the camera, sized for the
+      camera's own FOV at 16:9. For those two shaders (within 3 m of
+      kf4EyePos c15) kf4ViewProj0/1 (c0/c1: clip x and y) are multiplied by
+      tan(FOV out/2)/tan(FOV in/2) (FovLastOut/FovLastIn), and c0 also by
+      shape/(16/9) when the cameras' shape (0xb6c6a0) is wider; restored
+      after the draw. webRushOverlay=0 skips the two draws; screenFxFit=0
+      draws them as the game does. Found with the blended-draw list during
+      Web Rush (Ctrl+F3 now also lists unblended draws whose world origin is
+      at the camera, with c0..c6 and c15, and each group's distance from it)
+      and the per-group sweep (Ctrl+F8)
+    - aspect ratio 21:9 / 32:9 (1.10, aspect=5/6): registry AspectRatio 4
+      (free shape) and AspectFix writes 64:27 or 32:9 instead of the
+      picture's shape
+    - debug (dbgVirtualPad): Ctrl+O holds RB on the keyboard pad until
+      Ctrl+O again (Web Rush with no pad; note that frames captured after
+      another key press may already show Web Rush ending). dbgFxKeys: Ctrl+F10
+      marks the group chosen with Ctrl+F5/F6 as a screen effect (fitted like
+      the Web Rush view), Ctrl+F11 clears the marks
     - shadow layout (1.08, shaders.cpp): each shadowed light (and each sun
       cascade) has a quarter of the shadow map (slot 0..3 at (0|0.5, 0|0.5)),
       but draws into quarter x light fraction (light +0x244, rounded to 64 px;

@@ -39,7 +39,7 @@ struct Settings {
     int displayMode   = DM_FULLSCREEN;
     int renderScale   = 100;   // percent of the resolution the game renders at (50..200); not 100 runs borderless
     int vsync         = 1;
-    int aspect        = 4;     // 0 5:4, 1 4:3, 2 16:10, 3 16:9, 4 auto (matches resolution)
+    int aspect        = 4;     // 0 5:4, 1 4:3, 2 16:10, 3 16:9, 4 auto (matches resolution), 5 21:9, 6 32:9
     // frame rate / camera
     int   fpsCap      = 0;     // 0 = match refresh rate
     int   showFps     = 0;
@@ -71,6 +71,8 @@ struct Settings {
     int shadowAA      = 1;     // with TAA: move shadow lookups by a sub-texel amount each frame (smooth shadow edges)
     float shadowAAWidth = 1.5f; // how far, in shadow-map texels
     int shadowBiasFix = 1;     // characters get the shadow slope bias the game was tuned for at 2048 (no self-shadow patches)
+    int screenFxFit  = 1;      // the Web Rush view (inside the mask) drawn with the game's own FOV, filling wide screens
+    int webRushOverlay = 1;    // the Web Rush view (tinted mask and lenses) shown
     int lightLeakFix = 1;      // the BioDome lab's light stays in the lab (its shadows leave out the walls)
     int shadowEdgeFix = 1;     // lamps: a door frame at the edge of a lamp's shadow view also shadows the last sliver (no thin light lines)
     int shadowRes     = 0;     // 0 = the game's size for the shadow quality, else 1024 / 2048 / 4096 / 8192
@@ -201,6 +203,8 @@ void  FovUseCurrentAsDefault();
 void  FovResetDefault();
 extern bool g_patchFps, g_patchFov;
 extern float g_aspect;           // backbuffer aspect
+extern int g_aspectApplied;      // the aspect choice the game was started with (registry written)
+float CameraShape();             // the shape the game's cameras use (its aspect table)
 extern int   g_bbW, g_bbH;        // backbuffer size
 // Temporal anti-aliasing: the main camera of each frame, written by the game's render view setup on the game
 // thread and read at Present on the render thread, which shows a frame while the next one is being set up.

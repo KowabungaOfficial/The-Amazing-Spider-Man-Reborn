@@ -89,8 +89,10 @@ Features
 
 - **Vulkan (DXVK):** on by default, with a switch back to DirectX 9. Fixes the game's poor performance on AMD cards.
 - **Resolution and view:** 4K, ultrawide and every other mode your screen offers, with the right aspect ratio. On
-  ultrawide, menus, text, the HUD, loading screens and videos keep their 16:9 shape instead of being stretched.
-  Fullscreen at any refresh rate, borderless window or windowed.
+  ultrawide, menus, text, the HUD, loading screens and videos keep their 16:9 shape instead of being stretched, and
+  the Web Rush view (inside Spider-Man's mask) fills the screen at any field of view and screen width. Aspect ratio
+  setting in the game's VIDEO tab (Auto, 5:4, 4:3, 16:10, 16:9, 21:9, 32:9). Fullscreen at any refresh rate,
+  borderless window or windowed.
 - **Frame rate:** the 60 fps cap is gone (30 to 500 fps, or your refresh rate). The engine is given the real frame
   time and its physics steps once per frame, so the game speed stays right; checked by recording the opening Oscorp
   sequence at 60 and 120 fps.

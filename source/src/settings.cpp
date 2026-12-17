@@ -18,7 +18,7 @@ static const Field kFields[] = {
     FI("Graphics", motionBlur), FI("Graphics", bloom), FI("Graphics", heat), FI("Graphics", halo),
     FI("Graphics", particles), FI("Graphics", lightShafts), FI("Graphics", godRays),
     FI("Graphics", shadowDetail), FI("Graphics", ssao), FI("Graphics", drawDistance),
-    FI("Graphics", cityLife), FI("Graphics", shadowNoPCF), FI("Graphics", shadowRes), FI("Graphics", shadowBiasFix), FI("Graphics", shadowEdgeFix), FI("Graphics", lightLeakFix), FI("Menu", menuHoverTabs), FI("Graphics", lensFlare), FI("Graphics", shadowPerLight), FI("Graphics", shadowTapFix), FI("Graphics", shadowFullBoxes), FI("Graphics", shadowAA), FF("Graphics", shadowAAWidth),
+    FI("Graphics", cityLife), FI("Graphics", shadowNoPCF), FI("Graphics", shadowRes), FI("Graphics", shadowBiasFix), FI("Graphics", shadowEdgeFix), FI("Graphics", lightLeakFix), FI("Graphics", screenFxFit), FI("Graphics", webRushOverlay), FI("Menu", menuHoverTabs), FI("Graphics", lensFlare), FI("Graphics", shadowPerLight), FI("Graphics", shadowTapFix), FI("Graphics", shadowFullBoxes), FI("Graphics", shadowAA), FF("Graphics", shadowAAWidth),
     FI("PostFX", pfxEnabled), FI("PostFX", pfxPreset), FI("PostFX", fxaa), FI("PostFX", taa), FF("PostFX", taaSharp), FI("PostFX", taaStrength),
     FF("PostFX", lumaClamp), FF("PostFX", chroma), FI("PostFX", chromaOn), FI("PostFX", vignetteOn), FI("PostFX", bloomFx), FF("PostFX", bloomAmount),
     FF("PostFX", bloomThreshold), FF("PostFX", bloomRadius), FF("PostFX", exposure),
@@ -233,8 +233,10 @@ void RegistryApply() {
     SetDw(d, L"VSync", s.vsync ? 1 : 0);
     // "Automatic": use the matching launcher preset when the screen is 5:4, 4:3, 16:10 or 16:9, because the
     // engine's free-aspect mode (4) mis-places the menus at those shapes; only other shapes use mode 4.
-    int ar = s.aspect < 0 || s.aspect > 4 ? 4 : s.aspect;
-    if (ar == 4 && h > 0) {
+    int ar = s.aspect < 0 || s.aspect > 6 ? 4 : s.aspect;
+    g_aspectApplied = ar;
+    if (ar >= 5) ar = 4;                    // 21:9 and 32:9: the free shape, set by AspectFix (patches.cpp)
+    if (ar == 4 && g_aspectApplied == 4 && h > 0) {
         static const float presets[4] = {1.25f, 4.f / 3.f, 1.6f, 16.f / 9.f};
         float a = (float)w / (float)h;
         for (int i = 0; i < 4; ++i) if (fabsf(a - presets[i]) < 0.02f) ar = i;

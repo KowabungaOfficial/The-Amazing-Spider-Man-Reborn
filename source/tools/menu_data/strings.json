@@ -718,5 +718,69 @@
  },
  "ASMR_MS_200": {
   "en": "200 MS"
+ },
+ "ASMR_ASPECT_RATIO": {
+  "en": "ASPECT RATIO",
+  "fr": "FORMAT D'IMAGE",
+  "de": "SEITENVERHÄLTNIS",
+  "it": "PROPORZIONI",
+  "ru": "СООТНОШЕНИЕ СТОРОН",
+  "es": "RELACIÓN DE ASPECTO"
+ },
+ "ASMR_WEB_RUSH_OVERLAY": {
+  "en": "WEB RUSH OVERLAY",
+  "fr": "FILTRE CHARGE DE TOILE",
+  "de": "NETZSPRINT-OVERLAY",
+  "it": "OVERLAY SCATTO DI RAGNO",
+  "ru": "ЭФФЕКТ РЫВКА",
+  "es": "FILTRO DE IMPULSO CON RED"
+ },
+ "ASMR_AR_5_4": {
+  "en": "5:4",
+  "fr": "5:4",
+  "de": "5:4",
+  "it": "5:4",
+  "ru": "5:4",
+  "es": "5:4"
+ },
+ "ASMR_AR_4_3": {
+  "en": "4:3",
+  "fr": "4:3",
+  "de": "4:3",
+  "it": "4:3",
+  "ru": "4:3",
+  "es": "4:3"
+ },
+ "ASMR_AR_16_10": {
+  "en": "16:10",
+  "fr": "16:10",
+  "de": "16:10",
+  "it": "16:10",
+  "ru": "16:10",
+  "es": "16:10"
+ },
+ "ASMR_AR_16_9": {
+  "en": "16:9",
+  "fr": "16:9",
+  "de": "16:9",
+  "it": "16:9",
+  "ru": "16:9",
+  "es": "16:9"
+ },
+ "ASMR_AR_21_9": {
+  "en": "21:9",
+  "fr": "21:9",
+  "de": "21:9",
+  "it": "21:9",
+  "ru": "21:9",
+  "es": "21:9"
+ },
+ "ASMR_AR_32_9": {
+  "en": "32:9",
+  "fr": "32:9",
+  "de": "32:9",
+  "it": "32:9",
+  "ru": "32:9",
+  "es": "32:9"
  }
 }

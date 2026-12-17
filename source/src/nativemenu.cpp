@@ -127,6 +127,9 @@ static int ResChoices(Choice* c) {
 static const Item kVideo[] = {
     {"ASMR_RESOLUTION", ResChoices, [] { return g_cfg.width > 0 ? g_cfg.width << 16 | g_cfg.height : 0; },
         [](int v) { g_cfg.width = v >> 16; g_cfg.height = v & 0xffff; return true; }},
+    {"ASMR_ASPECT_RATIO", [](Choice* c) { C(c[0], 4, "ASMR_AUTO"); C(c[1], 0, "ASMR_AR_5_4"); C(c[2], 1, "ASMR_AR_4_3"); C(c[3], 2, "ASMR_AR_16_10");
+                                          C(c[4], 3, "ASMR_AR_16_9"); C(c[5], 5, "ASMR_AR_21_9"); C(c[6], 6, "ASMR_AR_32_9"); return 7; },
+     [] { return g_cfg.aspect; }, [](int v) { g_cfg.aspect = v; return true; }},
     {"ASMR_RENDER_SCALE", [](Choice* c) { int m = 0; for (int p = 50; p <= 200; p += 10) { char k[24]; snprintf(k, 24, "ASMR_P_%d", p); C(c[m++], p, k); } return m; },
         [] { return g_cfg.renderScale; }, [](int v) { g_cfg.renderScale = v; return true; }},
     {"ASMR_DISPLAY_MODE", [](Choice* c) { C(c[0], DM_FULLSCREEN, "ASMR_FULLSCREEN"); C(c[1], DM_BORDERLESS, "ASMR_BORDERLESS"); C(c[2], DM_WINDOWED, "ASMR_WINDOWED"); return 3; },
@@ -185,6 +188,7 @@ static const Item kGraphics[] = {
     {"ASMR_HEAT", OnOff, [] { return g_cfg.heat; }, [](int v) { g_cfg.heat = v; return false; }},
     {"ASMR_HALO", OnOff, [] { return g_cfg.halo; }, [](int v) { g_cfg.halo = v; return Custom(); }},
     {"ASMR_LENS_FLARE", OnOff, [] { return g_cfg.lensFlare; }, [](int v) { g_cfg.lensFlare = v; return false; }},
+    {"ASMR_WEB_RUSH_OVERLAY", OnOff, [] { return g_cfg.webRushOverlay; }, [](int v) { g_cfg.webRushOverlay = v; return false; }},
 };
 static const Item* PageItems(int pg, int* n) {
     if (pg == 0) { *n = (int)(sizeof(kVideo) / sizeof(kVideo[0])); return kVideo; }

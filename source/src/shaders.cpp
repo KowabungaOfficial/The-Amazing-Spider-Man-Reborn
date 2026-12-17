@@ -165,8 +165,8 @@ static ShaderInfo s_curInfo;
 struct SweepStep { int fx, pcf, bias, shfix; float aa; int edge; const char* name; };
 extern int g_shFixDbg, g_edgeFixDbg; extern float g_shadowAAWidthDbg;
 static const SweepStep kSweep[] = {
-    {0, 0, 0, 0, -1.f, -1, "normal (lab light kept in the lab)"}, {11, 0, 0, 0, -1.f, -1, "lab light reach: the game's"},
-    {9, 0, 0, 0, -1.f, -1, "lab light (ps 9403e270) off"}, {0, 0, 0, 0, -1.f, -1, "normal again"}};
+    {0, 0, 0, 0, -1.f, -1, "normal (Web Rush view fitted)"}, {12, 0, 0, 0, -1.f, -1, "Web Rush view as the game draws it"},
+    {13, 0, 0, 0, -1.f, -1, "Web Rush view hidden"}, {0, 0, 0, 0, -1.f, -1, "normal again"}};
 int FxSweepCount() { return (int)(sizeof(kSweep) / sizeof(kSweep[0])); }
 const char* FxSweepSet(int i) {
     if (i < 0 || i >= FxSweepCount()) { s_fxTest = 0; s_pcfStep = 0; s_biasStep = 0; g_shFixDbg = 0; g_shadowAAWidthDbg = -1.f; g_edgeFixDbg = -1; return "done"; }
@@ -628,16 +628,29 @@ static void TexHooksInstall(IDirect3DDevice9* dev) {
 }
 static bool IsParticleDraw() { return (s_curVsInfo.tags & kParticleVS) != 0; }
 // census (debug)
-struct FlareGroup { uint32_t ps, vs; void* tex; DWORD src, dst; bool particle; int draws; };
+struct FlareGroup { uint32_t ps, vs; void* tex; DWORD src, dst; bool particle; int draws; DWORD blend = 0; float dEye = 1e9f; float c[8][4] = {}; };
+// How far the draw's world origin (kf4World / kWorld rows c4..c6, .w) is from the camera (kf4EyePos c15): the
+// game keeps its full-screen effects (Web Rush, spider-sense) in front of the camera, at its position.
+static float EyeDist() {
+    float dx = s_vsC[4][3] - s_vsC[15][0], dy = s_vsC[5][3] - s_vsC[15][1], dz = s_vsC[6][3] - s_vsC[15][2];
+    return sqrtf(dx * dx + dy * dy + dz * dz);
+}
 static int s_flLog = 0;                   // 1 armed, 2 this frame
 static std::vector<FlareGroup> s_flGroups, s_flLast;
 static int s_flSkip = -1;                 // index into s_flLast
 static bool s_flSkipAllParticles = false;
 static void FlareLogDraw() {
-    if (s_flLog != 2 || !s_rsBlend) return;
+    if (s_flLog != 2) return;
+    float de = EyeDist();
+    if (!s_rsBlend && !(de < 1.f)) return;   // blended draws, and anything kept at the camera
     for (auto& g : s_flGroups)
-        if (g.ps == s_curInfo.hash && g.vs == s_curVsInfo.hash && g.tex == s_tex0 && g.src == s_rsSrc && g.dst == s_rsDst) { ++g.draws; return; }
-    s_flGroups.push_back({s_curInfo.hash, s_curVsInfo.hash, s_tex0, s_rsSrc, s_rsDst, IsParticleDraw(), 1});
+        if (g.ps == s_curInfo.hash && g.vs == s_curVsInfo.hash && g.tex == s_tex0 && g.src == s_rsSrc && g.dst == s_rsDst && g.blend == s_rsBlend) {
+            ++g.draws; if (de < g.dEye) g.dEye = de; return;
+        }
+    FlareGroup g{s_curInfo.hash, s_curVsInfo.hash, s_tex0, s_rsSrc, s_rsDst, IsParticleDraw(), 1};
+    g.blend = s_rsBlend; g.dEye = de;
+    memcpy(g.c, s_vsC, 7 * 16); memcpy(g.c[7], s_vsC[15], 16);
+    s_flGroups.push_back(g);
 }
 static void FlareLogFrame() {
     if (s_flLog == 2) {
@@ -647,8 +660,10 @@ static void FlareLogFrame() {
             char info[160] = "no texture";
             if (g.tex) TexInfo((IDirect3DBaseTexture9*)g.tex, info, sizeof(info));
             uint32_t h = g.tex ? CachedTexHash((IDirect3DBaseTexture9*)g.tex) : 0;
-            Log("  [%d] %d draws: ps %08x vs %08x%s blend %lu/%lu tex %p %s hash %08x%s", i++, g.draws, g.ps, g.vs, g.particle ? " (particle)" : "",
-                g.src, g.dst, g.tex, info, h, IsFlareTex(h) ? " LENS FLARE" : "");
+            Log("  [%d] %d draws: ps %08x vs %08x%s blend %s%lu/%lu tex %p %s hash %08x%s eye %.3f%s", i++, g.draws, g.ps, g.vs, g.particle ? " (particle)" : "",
+                g.blend ? "" : "OFF ", g.src, g.dst, g.tex, info, h, IsFlareTex(h) ? " LENS FLARE" : "", g.dEye, g.dEye < 0.05f ? " AT CAMERA" : "");
+            if (g.dEye < 1.f)
+                for (int r = 0; r < 8; ++r) Log("      c%-2d %10.4f %10.4f %10.4f %10.4f", r < 7 ? r : 15, g.c[r][0], g.c[r][1], g.c[r][2], g.c[r][3]);
         }
         s_flLast = s_flGroups; s_flGroups.clear(); s_flLog = 0; s_flSkip = -1;
     } else if (s_flLog == 1) s_flLog = 2;
@@ -675,8 +690,18 @@ void FlareSweepCapture(IDirect3DDevice9* dev) {
     if (s_flSweep > n) { s_flSweep = -2; s_flSkip = -1; Log("Flare sweep %d done (%d groups)", s_flSweepSet, n); return; }
     s_flSkip = s_flSweep < n ? s_flSweep : -1;
 }
+extern std::vector<std::pair<uint32_t, uint32_t>> g_ovDbgSet;
 static void FlareKeys() {
     if (!g_cfg.dbgFxKeys || !(GetAsyncKeyState(VK_CONTROL) & 0x8000)) return;
+    static bool f10 = false, f11 = false;   // Ctrl+F10: the group chosen with Ctrl+F5/F6 is a screen effect; Ctrl+F11: none
+    bool k10 = (GetAsyncKeyState(VK_F10) & 0x8000) != 0, k11 = (GetAsyncKeyState(VK_F11) & 0x8000) != 0;
+    if (k10 && !f10 && s_flSkip >= 0 && s_flSkip < (int)s_flLast.size()) {
+        g_ovDbgSet.push_back({s_flLast[s_flSkip].ps, s_flLast[s_flSkip].vs});
+        Log("Debug screen effect: group [%d] ps %08x vs %08x (%zu marked)", s_flSkip, s_flLast[s_flSkip].ps, s_flLast[s_flSkip].vs, g_ovDbgSet.size());
+        s_flSkip = -1;
+    }
+    if (k11 && !f11) { g_ovDbgSet.clear(); Log("Debug screen effects: none marked"); }
+    f10 = k10; f11 = k11;
     static bool f3 = false, f5 = false, f6 = false, f7 = false;
     bool k3 = (GetAsyncKeyState(VK_F3) & 0x8000) != 0, k5 = (GetAsyncKeyState(VK_F5) & 0x8000) != 0;
     bool k6 = (GetAsyncKeyState(VK_F6) & 0x8000) != 0, k7 = (GetAsyncKeyState(VK_F7) & 0x8000) != 0;
@@ -777,6 +802,7 @@ struct FxTest {
         if (!s_fxTest) return;
         if (s_fxTest == 9) { skip = s_curInfo.hash == 0x9403e270u; return; }   // the BioDome lab's big teal light off
         if (s_fxTest == 11) return;   // the lab light with the game's reach (LabLight below)
+        if (s_fxTest == 12 || s_fxTest == 13) return;   // the Web Rush view (ScreenOverlay below)
         uint32_t want = 0;
         if ((s_fxTest == 1 || s_fxTest == 4) && s_curInfo.ssaoBool >= 0) want |= 1u << s_curInfo.ssaoBool;
         if (s_fxTest == 2) want |= s_curInfo.sunShadowBools;
@@ -1062,10 +1088,43 @@ struct LabLight {
     }
     ~LabLight() { if (set) o_SetPSF(d, 139, s_psC[139], 1); }
 };
+// Web Rush view. Holding Web Rush shows the world from inside Spider-Man's mask: a tinted mask with two eye holes
+// (ps a7f37da9, texture 512x256) and the hex-patterned lenses in them, lit by a reflection cube map (ps e356b6e7).
+// The game keeps that mesh about 1.9 m in front of the camera, sized for the game's own field of view at 16:9. With
+// a wider field of view (the FOV setting, up to 120) or a wider screen its edges came into view: hard edges, light
+// strips along the sides and bottom where the tint stopped, and the lenses shrunk into the middle of the picture.
+// It is drawn with the game's own projection instead (the field of view the camera asked for: clip x and y scaled
+// back), and on screens wider than 16:9 stretched across the width, so it covers the picture as it was made to.
+// webRushOverlay=0 leaves it out.
+int g_overlayDbg = -1;                     // debug: -1 setting, 0 off, 1 on
+std::vector<std::pair<uint32_t, uint32_t>> g_ovDbgSet;   // debug: more draws (ps, vs) treated as screen effects
+static bool IsOverlayDraw() {
+    uint32_t ps = s_curInfo.hash;
+    if ((ps == 0xa7f37da9u || ps == 0xe356b6e7u) && s_rsBlend && EyeDist() < 3.f) return true;
+    for (auto& p : g_ovDbgSet) if (p.first == ps && p.second == s_curVsInfo.hash) return true;
+    return false;
+}
+struct ScreenOverlay {
+    IDirect3DDevice9* d; bool set = false, skip = false;
+    explicit ScreenOverlay(IDirect3DDevice9* dev) : d(dev) {
+        if (s_fxTest == 12 || !IsOverlayDraw()) return;
+        if (s_fxTest == 13 || !g_cfg.webRushOverlay) { skip = true; return; }
+        bool on = g_overlayDbg >= 0 ? g_overlayDbg != 0 : g_cfg.screenFxFit != 0;
+        if (!on) return;
+        float in = FovLastIn(), out = FovLastOut(), k = 1.f;
+        if (in > 1.f && out > 1.f && in < 179.f && out < 179.f) k = tanf(out * 0.00872664626f) / tanf(in * 0.00872664626f);
+        float a = CameraShape(), sx = a > 16.f / 9.f + 0.01f ? a / (16.f / 9.f) : 1.f;
+        if (fabsf(k - 1.f) < 1e-4f && sx == 1.f) return;
+        float r[8];
+        for (int i = 0; i < 4; ++i) { r[i] = s_vsC[0][i] * k * sx; r[4 + i] = s_vsC[1][i] * k; }
+        o_SetVSF(d, 0, r, 2); set = true;
+    }
+    ~ScreenOverlay() { if (set) o_SetVSF(d, 0, s_vsC[0], 2); }
+};
 static void BiasForDraw(IDirect3DDevice9* d);
-static HRESULT WINAPI Hk_DrawP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, UINT b) { NoteDraw(); BiasForDraw(d); ShadowLogDraw(); LightLogDraw(d); FlareLogDraw(); if (FlareSkip()) return D3D_OK; ShadowJit j(d); EdgeGuard eg(d); LabLight ll(d); BokehOff g(d); FxTest x(d); if (x.skip) return D3D_OK; HRESULT hr = o_DrawP(d, t, a, b); LightDumpAfter(d, [&] { o_DrawP(d, t, a, b); }); return hr; }
-static HRESULT WINAPI Hk_DrawIP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, INT a, UINT b, UINT c, UINT e, UINT f) { NoteDraw(); BiasForDraw(d); ShadowLogDraw(); LightLogDraw(d); FlareLogDraw(); if (FlareSkip()) return D3D_OK; ShadowJit j(d); EdgeGuard eg(d); LabLight ll(d); BokehOff g(d); FxTest x(d); if (x.skip) return D3D_OK; HRESULT hr = o_DrawIP(d, t, a, b, c, e, f); LightDumpAfter(d, [&] { o_DrawIP(d, t, a, b, c, e, f); }); return hr; }
-static HRESULT WINAPI Hk_DrawPUP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, const void* b, UINT c) { NoteDraw(); BiasForDraw(d); ShadowLogDraw(); LightLogDraw(d); FlareLogDraw(); if (FlareSkip()) return D3D_OK; ShadowJit j(d); EdgeGuard eg(d); LabLight ll(d); BokehOff g(d); FxTest x(d); if (x.skip) return D3D_OK; HRESULT hr = o_DrawPUP(d, t, a, b, c); LightDumpAfter(d, [&] { o_DrawPUP(d, t, a, b, c); }); return hr; }
+static HRESULT WINAPI Hk_DrawP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, UINT b) { NoteDraw(); BiasForDraw(d); ShadowLogDraw(); LightLogDraw(d); FlareLogDraw(); if (FlareSkip()) return D3D_OK; ShadowJit j(d); EdgeGuard eg(d); LabLight ll(d); ScreenOverlay so(d); BokehOff g(d); FxTest x(d); if (x.skip || so.skip) return D3D_OK; HRESULT hr = o_DrawP(d, t, a, b); LightDumpAfter(d, [&] { o_DrawP(d, t, a, b); }); return hr; }
+static HRESULT WINAPI Hk_DrawIP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, INT a, UINT b, UINT c, UINT e, UINT f) { NoteDraw(); BiasForDraw(d); ShadowLogDraw(); LightLogDraw(d); FlareLogDraw(); if (FlareSkip()) return D3D_OK; ShadowJit j(d); EdgeGuard eg(d); LabLight ll(d); ScreenOverlay so(d); BokehOff g(d); FxTest x(d); if (x.skip || so.skip) return D3D_OK; HRESULT hr = o_DrawIP(d, t, a, b, c, e, f); LightDumpAfter(d, [&] { o_DrawIP(d, t, a, b, c, e, f); }); return hr; }
+static HRESULT WINAPI Hk_DrawPUP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, const void* b, UINT c) { NoteDraw(); BiasForDraw(d); ShadowLogDraw(); LightLogDraw(d); FlareLogDraw(); if (FlareSkip()) return D3D_OK; ShadowJit j(d); EdgeGuard eg(d); LabLight ll(d); ScreenOverlay so(d); BokehOff g(d); FxTest x(d); if (x.skip || so.skip) return D3D_OK; HRESULT hr = o_DrawPUP(d, t, a, b, c); LightDumpAfter(d, [&] { o_DrawPUP(d, t, a, b, c); }); return hr; }
 static DWORD ScaleBias(DWORD v, bool slope, bool skinned);
 static bool s_biasSkinned = false;          // the slope bias last sent was the characters' amount
 static HRESULT WINAPI Hk_SetRS(IDirect3DDevice9* d, D3DRENDERSTATETYPE s, DWORD v) {

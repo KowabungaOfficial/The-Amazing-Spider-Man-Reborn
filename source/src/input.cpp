@@ -227,6 +227,11 @@ static const VKey kVPad[] = {
     {'1', DIK_1, 0, -32000, 0}, {'2', DIK_2, 0, 32000, 0}, {'3', DIK_3, 0, 0, 32000}, {'4', DIK_4, 0, 0, -32000}};
 static bool VirtualPad(XINPUT_GAMEPAD& g) {
     if (!g_cfg.dbgVirtualPad) return false;
+    static bool rbLatch = false, ctrlO = false;   // Ctrl+O: RB held until Ctrl+O again (Web Rush while other keys are used)
+    bool k = (GetAsyncKeyState(VK_CONTROL) & 0x8000) && (GetAsyncKeyState('O') & 0x8000);
+    if (k && !ctrlO) { rbLatch = !rbLatch; Log("Virtual pad: RB %s", rbLatch ? "held" : "released"); }
+    ctrlO = k;
+    if (rbLatch) g.wButtons |= XINPUT_GAMEPAD_RIGHT_SHOULDER;
     for (const VKey& k : kVPad)
         if (GetAsyncKeyState(k.vk) & 0x8000) {
             g.wButtons |= k.btn;

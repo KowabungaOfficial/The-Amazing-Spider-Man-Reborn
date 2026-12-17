@@ -266,10 +266,10 @@ static void TabDisplay() {
 
     Check("Vertical sync", &g_cfg.vsync, "Removes tearing. With a frame rate cap at or below your refresh rate this adds very little latency.");
     RestartTag();
-    static const char* ar[] = {"Automatic (match resolution)", "16:9", "16:10", "4:3", "5:4"};
-    static const int arv[] = {4, 3, 2, 1, 0};
-    ComboI("Aspect ratio", &g_cfg.aspect, ar, arv, 5,
-           "Automatic makes 21:9, 32:9 and every other shape correct instead of stretched. The launcher only offered four fixed choices.");
+    static const char* ar[] = {"Automatic (match resolution)", "32:9", "21:9", "16:9", "16:10", "4:3", "5:4"};
+    static const int arv[] = {4, 6, 5, 3, 2, 1, 0};
+    ComboI("Aspect ratio", &g_cfg.aspect, ar, arv, 7,
+           "Automatic follows the resolution, so 21:9, 32:9 and every other shape are right instead of stretched. The others tell the game the screen has that shape, whatever the resolution.");
     RestartTag();
 }
 
@@ -352,6 +352,10 @@ static void TabGraphics() {
     Check("Heat haze", &g_cfg.heat);
     Check("Halo glow", &g_cfg.halo);
     Check("Lens flare", &g_cfg.lensFlare, "The blue streak lines and star flares on lights, and the lens flares in the city.");
+    Check("Web Rush overlay", &g_cfg.webRushOverlay, "The view from inside Spider-Man's mask while you hold Web Rush: the tint and the hex-patterned lenses. Off shows the world as it is (the target markers stay).");
+    ImGui::BeginDisabled(!g_cfg.webRushOverlay);
+    Check("Fit the Web Rush overlay to the screen", &g_cfg.screenFxFit, "The overlay is made for the game's own field of view on a 16:9 screen. With a wider field of view or an ultrawide screen its edges showed: hard edges, light strips at the sides and the lenses shrunk into the middle. This draws it as the game would at its own field of view, stretched to the width of wider screens.");
+    ImGui::EndDisabled();
     Check("Compatible shadow filtering", &g_cfg.shadowNoPCF,
           "Turn on if shadows flicker, look blocky or vanish (mostly an AMD / Intel problem on DirectX 9).");
     if (s_changed) g_cfg.preset = 5;
