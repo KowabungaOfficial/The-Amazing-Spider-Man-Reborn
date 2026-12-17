@@ -958,14 +958,14 @@
   "en": "WEB-SHOOT / WEB-GRAB",
   "fr": "SALVE / PRISE DE TOILE",
   "de": "NETZSCHUSS / NETZGRIFF",
-  "it": "COLPO / PRESA DI RAGNATELA",
+  "it": "COLPO / PRESA",
   "ru": "ВЫСТРЕЛ / ЗАХВАТ",
-  "es": "DISPARO / ATRAPAR CON RED"
+  "es": "DISPARO / ATRAPAR"
  },
  "ASMR_BTN_DODGE": {
   "en": "DODGE / INTERACT",
   "fr": "ESQUIVER / INTERAGIR",
-  "de": "AUSWEICHEN / INTERAGIEREN",
+  "de": "AUSWEICHEN / AKTION",
   "it": "SCHIVA / INTERAGISCI",
   "ru": "УКЛОНЕНИЕ / ДЕЙСТВИЕ",
   "es": "ESQUIVAR / INTERACTUAR"

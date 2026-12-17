@@ -296,7 +296,7 @@ static int s_testLast = -1;   // the last test pad plugged in (dbgPadTest, below
 static bool PadKeysHidden() { return g_cfg.dbgVirtualPad || (g_cfg.dbgPadTest && s_testLast >= 0); }
 // dbgPadTest: the keys that plug the test pads in (Ctrl, Shift, 0 to 3) are hidden from the game too, so plugging
 // one in is not seen as the keyboard being used (which would show the keyboard's prompts)
-static const BYTE kPadTestKeys[] = {DIK_LCONTROL, DIK_RCONTROL, DIK_LSHIFT, DIK_RSHIFT, DIK_0, DIK_1, DIK_2, DIK_3};
+static const BYTE kPadTestKeys[] = {DIK_LCONTROL, DIK_RCONTROL, DIK_LSHIFT, DIK_RSHIFT, DIK_0, DIK_1, DIK_2, DIK_3, DIK_7, DIK_8};
 static void HideVirtualPadKeys(BYTE* keys) {
     if (PadKeysHidden()) for (const VKey& k : kVPad) keys[k.dik] = 0;
     if (g_cfg.dbgPadTest) for (BYTE k : kPadTestKeys) keys[k] = 0;
@@ -310,7 +310,8 @@ static bool IsVirtualPadKey(DWORD dik) {
 // Debug (dbgPadTest=1): pads made in SDL to try the prompts without a real pad. Ctrl+Shift+1 plugs in a DualSense,
 // Ctrl+Shift+2 a Switch Pro, Ctrl+Shift+3 an Xbox-style pad, Ctrl+Shift+0 unplugs them; the keys of the debug
 // pad below press the last one's buttons (N bottom, M right, Y left, H top, U / O shoulders, G Back, T Start,
-// I / K / J / L the d-pad, 1 / 2 / 3 / 4 the left stick), and the game does not see those keys meanwhile.
+// I / K / J / L the d-pad, 1 / 2 / 3 / 4 the left stick, 7 / 8 the triggers), and the game does not see those keys
+// meanwhile.
 static int s_testPads[4] = {-1, -1, -1, -1};
 static void PadTestFrame() {
     if (!g_cfg.dbgPadTest || !s_sdlInit) return;
@@ -362,6 +363,10 @@ static void PadTestFrame() {
     for (auto& m : btn) SDL_JoystickSetVirtualButton(j, m.b, (held & m.x) ? 1 : 0);
     SDL_JoystickSetVirtualAxis(j, SDL_CONTROLLER_AXIS_LEFTX, (Sint16)lx);
     SDL_JoystickSetVirtualAxis(j, SDL_CONTROLLER_AXIS_LEFTY, (Sint16)-ly);
+    // 7 / 8: the left / right trigger, all the way (SDL reads a virtual pad's trigger from the axis' whole range:
+    // -32768 is let go, 32767 all the way)
+    SDL_JoystickSetVirtualAxis(j, SDL_CONTROLLER_AXIS_TRIGGERLEFT, fg && (GetAsyncKeyState('7') & 0x8000) ? 32767 : -32768);
+    SDL_JoystickSetVirtualAxis(j, SDL_CONTROLLER_AXIS_TRIGGERRIGHT, fg && (GetAsyncKeyState('8') & 0x8000) ? 32767 : -32768);
 }
 
 

@@ -35,7 +35,7 @@ static const Field kFields[] = {
     FI("Controller", mapRB), FI("Controller", mapLT), FI("Controller", mapRT), FI("Controller", mapBack),
     FI("Fixes", skipIntros), FI("Fixes", skipLauncher), FI("Fixes", autoLaa), FI("Fixes", nativeRows), FI("Fixes", modeFilter), FI("Fixes", cpuThreads), FI("Fixes", dxvkHud),
     FI("Fixes", dxvkAniso), FI("Fixes", gpuNvidia), FF("Fixes", lodBias), FI("Fixes", frameLatency), FI("Fixes", firstRunDone),
-    FI("Debug", dbgNoInput), FI("Debug", dbgNoWindow), FI("Debug", dbgNoMisc), FI("Debug", dbgNoPatches), FI("Debug", dbgNoDiag), FI("Debug", dbgPassthrough), FI("Debug", dbgNoXinput), FI("Debug", dbgXinputDelay), FI("Debug", dbgNoFovWatch), FI("Debug", dbgNoVeh), FI("Debug", dbgNoDiagHooks), FI("Debug", dbgFovAll), FI("Debug", dbgFovMode), FI("Debug", dbgFovWatch), FI("Debug", dbgSpeedProbe), FI("Debug", dbgGfxProbe), FI("Debug", dbgCutsceneProbe), FI("Debug", dbgTaaKeys), FI("Debug", dbgVirtualPad), FI("Debug", dbgStallDump), FI("Debug", dbgShaderDump), FI("Debug", dbgLoadProbe), FI("Debug", dbgFxKeys), FI("Debug", dbgSaveProbe), FI("Debug", dbgPadTest), FI("Debug", dbgPadStyle),
+    FI("Debug", dbgNoInput), FI("Debug", dbgNoWindow), FI("Debug", dbgNoMisc), FI("Debug", dbgNoPatches), FI("Debug", dbgNoDiag), FI("Debug", dbgPassthrough), FI("Debug", dbgNoXinput), FI("Debug", dbgXinputDelay), FI("Debug", dbgNoFovWatch), FI("Debug", dbgNoVeh), FI("Debug", dbgNoDiagHooks), FI("Debug", dbgFovAll), FI("Debug", dbgFovMode), FI("Debug", dbgFovWatch), FI("Debug", dbgSpeedProbe), FI("Debug", dbgGfxProbe), FI("Debug", dbgCutsceneProbe), FI("Debug", dbgTaaKeys), FI("Debug", dbgVirtualPad), FI("Debug", dbgStallDump), FI("Debug", dbgShaderDump), FI("Debug", dbgLoadProbe), FI("Debug", dbgFxKeys), FI("Debug", dbgSaveProbe), FI("Debug", dbgPadTest), FI("Debug", dbgPadStyle), FI("Debug", dbgLanguage),
 };
 
 static std::wstring IniPath() { return g_modDir + L"ASMReborn.ini"; }
@@ -220,6 +220,15 @@ void RunDisplayModeLatch() {
 int RunDisplayMode() { if (s_runMode < 0) RunDisplayModeLatch(); return s_runMode; }
 
 void RegistryApply() {
+    if (g_cfg.dbgLanguage) {   // debug: the game's text language, set here before the engine reads it
+        HKEY ins = OpenKey(L"Install", true);
+        int lang = 0;
+        bool had = GetDw(ins, L"Language", lang);
+        if (g_cfg.dbgLanguage > 0) SetDw(ins, L"Language", (DWORD)g_cfg.dbgLanguage);
+        else if (ins) RegDeleteValueW(ins, L"Language");
+        Log("Debug language: Install\\Language was %s%d, now %d", had ? "" : "not set, ", lang, g_cfg.dbgLanguage);
+        if (ins) RegCloseKey(ins);
+    }
     HKEY d = OpenKey(L"Settings\\Display", true);
     HKEY g = OpenKey(L"GameConfig", true);
     HKEY sg = OpenKey(L"Settings\\Game", true);
