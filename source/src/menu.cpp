@@ -365,7 +365,7 @@ static void TabGraphics() {
           "Moves the shadow lookups a fraction of a shadow texel each frame so TAA blends the stair-steps of shadow edges into a smooth line. Needs TAA.");
     SliderF("Shadow smoothing width", &g_cfg.shadowAAWidth, 0.5f, 3.f, "%.1f texels", "How far the lookups move. More is smoother and softer.");
     Check("Shadow bias follows resolution", &g_cfg.shadowBiasFix,
-          "With shadow maps above 2048 the game's shadow bias shrinks, and faces and clothes start shadowing themselves: small hard-edged marks and thin streaks. This keeps the bias the game was tuned for. Applies at once.");
+          "With shadow maps above 2048 the game's shadow bias shrinks, and faces and clothes start shadowing themselves: small hard-edged marks and thin streaks. This gives characters the bias the game was tuned for (the level keeps the game's own, so walls still block light at their foot). Applies at once.");
     Check("Lamp shadow edge fix", &g_cfg.shadowEdgeFix,
           "Some lamps leak a thin line of light past the edge of a door frame (the diagonal line on the BIOLAB doors in Oscorp). This keeps the frame's shadow going to the edge of the lamp's beam. Applies at once.");
 

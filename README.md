@@ -106,7 +106,7 @@ Features
 - **Shadows:** shadow resolution up to 8192 for every light's own shadow (the shadow map is twice that each way, as each
   light has a quarter of it). Sharp character shadows: every shadowed light uses its whole part of the shadow map (the
   game used a quarter or half of it for most lights), so shadows cast onto characters have 2 to 4 times the detail. Shadow smoothing: anti-aliased shadow edges with TAA. The shadow bias follows the resolution, so
-  faces and clothes don't shadow themselves, and walls still block the light behind them. Lamps no longer leak a thin line
+  faces and clothes don't shadow themselves (characters get the bias the game was tuned for, the level keeps its own), and walls still block the light behind them and at their foot. Lamps no longer leak a thin line
   of light past the edge of a door frame (the BIOLAB doors in Oscorp).
 - **Graphics options in the game's own menu:** every launcher option, the presets, and beyond: 16x texture filtering,
   sharper level of detail, a lens flare switch (the streak lines and star flares on lights). Depth of field off now

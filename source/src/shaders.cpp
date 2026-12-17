@@ -36,7 +36,7 @@ static SetPSB_t o_SetPSB;
 
 struct CtabConst { std::string name; int set, reg, count; };
 struct ShaderInfo { uint32_t hash = 0, len = 0; uint32_t tags = 0; int dofBool = -1, bokehBool = -1, ssaoBool = -1; uint32_t shadowBools = 0, sunShadowBools = 0; };
-enum : uint32_t { kDofBlur = 1, kDofMix = 2, kShadowMask = 4, kAlphaRef79 = 8, kShadowParams69 = 16, kShadowOffsets = 32, kUsesC65 = 64, kBorderTol = 128, kScatterBox = 256, kParticleVS = 512, kLightPass = 1024 };
+enum : uint32_t { kDofBlur = 1, kDofMix = 2, kShadowMask = 4, kAlphaRef79 = 8, kShadowParams69 = 16, kShadowOffsets = 32, kUsesC65 = 64, kBorderTol = 128, kScatterBox = 256, kParticleVS = 512, kLightPass = 1024, kSkinned = 2048 };
 
 static CRITICAL_SECTION s_cs;
 static std::unordered_map<void*, ShaderInfo> s_ps;
@@ -112,6 +112,7 @@ static ShaderInfo Describe(const DWORD* code, bool ps) {
         if (c.name == "kPS_ShadowMapOffset" && c.set == 2 && c.reg == 136) s.tags |= kScatterBox;   // light shafts
         if (c.set == 2 && c.reg <= 69 && c.reg + (c.count ? c.count : 1) > 65 && ps) s.tags |= kUsesC65;
         if (!ps && c.name == "kPTime") s.tags |= kParticleVS;
+        if (!ps && c.name.find("Bones") != std::string::npos) s.tags |= kSkinned;   // characters (kf4Bones, kVS_Bones)
         if (ps && c.set == 2 && c.name.rfind("kf4LightShadow", 0) == 0) s.tags |= kLightPass;
     }
     if (g_cfg.dbgShaderDump) {
@@ -156,17 +157,16 @@ static void NoteBind(void* ps) {
 static int s_fxTest = 0, s_biasStep = 0, s_arefStep = 0, s_pcfStep = 0;
 static const float kPcfK[3] = {1.f, 0.5f, 0.25f};   // shadow map size the shaders are told: wider filter taps
 static const float kArefMin[4] = {0.f, 0.35f, 0.5f, 0.65f};
-static const float kBiasK[7] = {1.f, 0.5f, 0.25f, 0.125f, 2.f, 1.f, 1.f};   // slope part; 5: the game's own bias (no scaling
+static const float kBiasK[8] = {1.f, 0.5f, 0.25f, 0.125f, 2.f, 1.f, 1.f, 1.f};   // slope part; 5: the game's own bias (no scaling
 // at all); 6: the 1.09 scaling, where the constant part grew with the map too
-static const char* kBiasName[7] = {"x1", "x0.5", "x0.25", "x0.125", "x2", "game's own, no scaling", "1.09 (constant part scaled too)"};
+static const char* kBiasName[8] = {"x1", "x0.5", "x0.25", "x0.125", "x2", "game's own, no scaling", "1.09 (constant part scaled too)", "1.09 slope (the level gets the characters' amount)"};
 static ShaderInfo s_curInfo;
 // Debug sweep (dbgFxKeys + F8): consecutive frames, each with one of these, so the same pose can be compared.
 struct SweepStep { int fx, pcf, bias, shfix; float aa; int edge; const char* name; };
 extern int g_shFixDbg, g_edgeFixDbg; extern float g_shadowAAWidthDbg;
 static const SweepStep kSweep[] = {
-    {0, 0, 0, 0, -1.f, 1, "normal (lamp shadow edge fix on)"}, {0, 0, 0, 0, -1.f, 0, "lamp shadow edge fix off"},
-    {0, 0, 0, 1, -1.f, 0, "game's own shadows, edge fix off"}, {0, 0, 0, 1, -1.f, 1, "game's own shadows, edge fix on"},
-    {0, 0, 0, 0, -1.f, 1, "normal again"}};
+    {0, 0, 0, 0, -1.f, -1, "normal"}, {0, 0, 7, 0, -1.f, -1, "1.09 slope bias (level as characters)"},
+    {0, 0, 5, 0, -1.f, -1, "game's shadow bias (slope not scaled)"}, {0, 0, 0, 0, -1.f, -1, "normal again"}};
 int FxSweepCount() { return (int)(sizeof(kSweep) / sizeof(kSweep[0])); }
 const char* FxSweepSet(int i) {
     if (i < 0 || i >= FxSweepCount()) { s_fxTest = 0; s_pcfStep = 0; s_biasStep = 0; g_shFixDbg = 0; g_shadowAAWidthDbg = -1.f; g_edgeFixDbg = -1; return "done"; }
@@ -304,6 +304,8 @@ static float s_vsC[256][4];
 static bool s_ldVpNew = false;              // light dump: a new shadow viewport, log its first draw
 static IDirect3DBaseTexture9* s_texS[4];     // textures on stages 0..3
 static IDirect3DSurface9* s_ldPre = nullptr; static bool s_ldAfter = false, s_ldMaskSaved = false; static char s_ldName[32];
+static int s_ldLightN = 0, s_ldViews = 0, s_ldSeq = 0;   // light dump: lights and shadow views saved, draws logged
+static bool s_ldNoShadowPass = false;           // light dump: the armed draw has no shadow to take away
 bool g_ldWantDepth = false;                  // light dump: save the scene depth when the frame is done (postfx)
 static int s_shLog = 0;                    // 1 armed, 2 this frame
 static std::unordered_map<std::string, int> s_shSets;
@@ -342,7 +344,7 @@ static void ShadowLogFrame() {
             Log("  %d draws: %s%s", s_shSets[k], k.c_str(), s_shExtra[k].c_str());
         }
         s_shSets.clear(); s_shOrder.clear(); s_shExtra.clear(); s_shLog = 0;
-    } else if (s_shLog == 1) s_shLog = 2;
+    } else if (s_shLog == 1) { s_shLog = 2; s_ldLightN = 0; s_ldViews = 0; s_ldSeq = 0; s_ldMaskSaved = false; }
 }
 typedef HRESULT (WINAPI* SetVSF_t)(IDirect3DDevice9*, UINT, const float*, UINT);
 static SetVSF_t o_SetVSF;
@@ -432,7 +434,7 @@ static void FxKeys() {
         static const char* n[] = {"normal", "SSAO off", "sun shadows off", "all shadows off", "SSAO and all shadows off"};
         s_fxTest = (s_fxTest + 1) % 5; Log("Debug lighting test: %s", n[s_fxTest]);
     }
-    if (k11 && !f11) { s_biasStep = (s_biasStep + 1) % 7; Log("Debug shadow depth bias %s", kBiasName[s_biasStep]); }
+    if (k11 && !f11) { s_biasStep = (s_biasStep + 1) % 8; Log("Debug shadow depth bias %s", kBiasName[s_biasStep]); }
     extern bool g_taaNoReject;
     static bool f6 = false;
     bool k6 = (GetAsyncKeyState(VK_F6) & 0x8000) != 0;
@@ -810,15 +812,16 @@ static void SaveTexRaw(IDirect3DDevice9* d, IDirect3DBaseTexture9* bt, const cha
     src->Release();
 }
 static RECT s_ldCrop = {0, 0, 0, 0};          // light dump: part of the screen saved (empty: all)
+static bool s_ldHalf = true;                  // light dump: screen-sized surfaces are saved at half size (every other pixel)
 void LdSaveTex(IDirect3DDevice9* d, IDirect3DBaseTexture9* t, const char* name) { SaveTexRaw(d, t, name); }
-void LdSaveSurfNoCrop(IDirect3DDevice9* d, IDirect3DSurface9* s, const char* name) { RECT c = s_ldCrop; s_ldCrop = {0, 0, 0, 0}; SaveSurfRaw(d, s, name); s_ldCrop = c; }
+void LdSaveSurfNoCrop(IDirect3DDevice9* d, IDirect3DSurface9* s, const char* name) { RECT c = s_ldCrop; bool h = s_ldHalf; s_ldCrop = {0, 0, 0, 0}; s_ldHalf = false; SaveSurfRaw(d, s, name); s_ldCrop = c; s_ldHalf = h; }
 static void SaveSurfRaw(IDirect3DDevice9* d, IDirect3DSurface9* src, const char* name) {
     IDirect3DSurface9 *rt = nullptr, *sys = nullptr;
     D3DSURFACE_DESC dd; src->GetDesc(&dd);
     const RECT* cr = nullptr;
     if (s_ldCrop.right > s_ldCrop.left && (UINT)s_ldCrop.right <= dd.Width && (UINT)s_ldCrop.bottom <= dd.Height) {
         cr = &s_ldCrop; dd.Width = s_ldCrop.right - s_ldCrop.left; dd.Height = s_ldCrop.bottom - s_ldCrop.top;
-    }
+    } else if (s_ldHalf && dd.Width >= 2560) { dd.Width /= 2; dd.Height /= 2; }
     Log("LD save %s: %lu x %lu format %d usage %lx pool %d", name, dd.Width, dd.Height, (int)dd.Format, dd.Usage, (int)dd.Pool);
     if (SUCCEEDED(d->CreateRenderTarget(dd.Width, dd.Height, dd.Format, D3DMULTISAMPLE_NONE, 0, FALSE, &rt, nullptr)) &&
         SUCCEEDED(d->StretchRect(src, cr, rt, nullptr, D3DTEXF_POINT)) &&
@@ -836,7 +839,8 @@ static void SaveSurfRaw(IDirect3DDevice9* d, IDirect3DSurface9* src, const char*
             sys->UnlockRect();
         }
     } else Log("LD save %s failed", name);
-    if (sys) sys->Release(); if (rt) rt->Release();
+    if (sys) sys->Release();
+    if (rt) rt->Release();
 }
 static bool IsAreaFrustum(const float* z, const float* w);
 static void LightLogDraw(IDirect3DDevice9* d) {
@@ -853,7 +857,7 @@ static void LightLogDraw(IDirect3DDevice9* d) {
         return;
     }
     // every draw from the first screen-space shadow pass to the last light, with its stencil set-up
-    static int seq = 0;
+    int& seq = s_ldSeq;
     if ((s_curInfo.tags & kShadowMask) && !seq) seq = 1;
     if (seq && seq < 200) {
         DWORD v[14] = {}; static const D3DRENDERSTATETYPE rs[14] = {D3DRS_COLORWRITEENABLE, D3DRS_STENCILENABLE, D3DRS_STENCILFUNC, D3DRS_STENCILREF,
@@ -865,28 +869,33 @@ static void LightLogDraw(IDirect3DDevice9* d) {
             s_vsC[4][2], s_vsC[5][2], s_vsC[6][2]);
         ++seq;
     }
-    if (!(s_curInfo.tags & (kShadowMask | kLightPass))) return;
+    // lights without a shadow (a point light's shader has no shadow constant, so it is not tagged): their shading draws
+    bool ulight = false;
+    if (seq && !(s_curInfo.tags & (kShadowMask | kLightPass)) && (s_curInfo.hash == 0xa121a0ffu || s_curInfo.hash == 0xbccc9cf7u)) {
+        DWORD cw = 0; d->GetRenderState(D3DRS_COLORWRITEENABLE, &cw);
+        ulight = cw != 0;
+    }
+    if (!(s_curInfo.tags & (kShadowMask | kLightPass)) && !ulight) return;
     IDirect3DSurface9* rt = nullptr; d->GetRenderTarget(0, &rt);
     D3DVIEWPORT9 vp; d->GetViewport(&vp);
     bool mask = (s_curInfo.tags & kShadowMask) != 0;
-    n += snprintf(b + n, sizeof(b) - n, "LD %s ps=%08x vs=%08x rt=%p vp(%lu %lu %lu %lu) s0=%p s1=%p s2=%p b%d%d%d%d%d%d", mask ? "mask" : "light",
+    n += snprintf(b + n, sizeof(b) - n, "LD %s ps=%08x vs=%08x rt=%p vp(%lu %lu %lu %lu) s0=%p s1=%p s2=%p b%d%d%d%d%d%d", mask ? "mask" : ulight ? "ulight" : "light",
                   s_curInfo.hash, s_curVsInfo.hash, (void*)rt, vp.X, vp.Y, vp.Width, vp.Height, (void*)s_texS[0], (void*)s_texS[1], (void*)s_texS[2],
                   s_psB[0], s_psB[1], s_psB[2], s_psB[3], s_psB[4], s_psB[5]);
     if (mask && IsAreaFrustum(s_psC[140], s_psC[141])) {
-        static int views = 0;
         int idx = (int)s_psC[142][0];
-        if (views < 4 && idx >= 0 && idx < 4) {
+        if (s_ldViews < 4 && idx >= 0 && idx < 4) {
             float v[4]; memcpy(v, s_psC[65 + idx], 16);
             if (ShadowFullBoxes()) BoxExpand(v);
             float box[4] = {v[2] - v[0], v[3] + v[1], v[2] + v[0], v[3] - v[1]};
-            char nm[32]; snprintf(nm, sizeof(nm), "shadowview%d_s%d", views++, idx);
+            char nm[32]; snprintf(nm, sizeof(nm), "shadowview%d_s%d", s_ldViews++, idx);
             void PostFxShadowView(IDirect3DDevice9*, IDirect3DBaseTexture9*, const float*, const char*);
             Log("LD %s: box %.5f %.5f %.5f %.5f", nm, box[0], box[1], box[2], box[3]);
             PostFxShadowView(d, s_texS[0], box, nm);
         }
     }
     if (mask) { for (int r = 65; r <= 69; ++r) C(s_psC, r); for (int r = 135; r <= 144; ++r) C(s_psC, r); }
-    else for (int r = 135; r <= 149; ++r) C(s_psC, r);
+    else for (int r = ulight ? 128 : 135; r <= 149; ++r) C(s_psC, r);
     n += snprintf(b + n, sizeof(b) - n, " VS");
     for (int r = 4; r <= 6; ++r) C(s_vsC, r);
     { DWORD cw = 0, st = 0, cull = 0, zf = 0, ze = 0; d->GetRenderState(D3DRS_COLORWRITEENABLE, &cw); d->GetRenderState(D3DRS_STENCILENABLE, &st);
@@ -895,9 +904,10 @@ static void LightLogDraw(IDirect3DDevice9* d) {
     Log("%s", b);
     if (rt) rt->Release();
     // every deferred light: its light buffer before, after, and drawn again without its shadow (part of the screen)
-    static int nLight = 0;
-    if (!mask && nLight < 14) {
-        if (nLight == 0) { s_ldCrop = {1900, 0, 3300, 1100}; g_ldWantDepth = true; }
+    int& nLight = s_ldLightN;
+    if (!mask && nLight < 24) {
+        s_ldNoShadowPass = ulight;
+        if (nLight == 0) g_ldWantDepth = true;
         if (s_curInfo.hash == 0x45c30a1au && !s_ldMaskSaved) { s_ldMaskSaved = true; SaveTexRaw(d, s_texS[2], "mask"); }
         IDirect3DSurface9* cur = nullptr; d->GetRenderTarget(0, &cur);
         if (cur) {
@@ -921,6 +931,7 @@ template <class F> static void LightDumpAfter(IDirect3DDevice9* d, F draw) {
     IDirect3DSurface9* cur = nullptr; d->GetRenderTarget(0, &cur);
     if (!cur || !s_ldPre) { if (cur) cur->Release(); return; }
     char nm[48]; snprintf(nm, sizeof(nm), "%s_post", s_ldName); SaveSurfRaw(d, cur, nm);
+    if (s_ldNoShadowPass) { cur->Release(); s_ldPre->Release(); s_ldPre = nullptr; return; }
     D3DVIEWPORT9 vp; d->GetViewport(&vp); RECT sr; d->GetScissorRect(&sr);
     d->SetRenderTarget(0, s_ldPre); d->SetViewport(&vp); d->SetScissorRect(&sr);
     float z[4] = {0, 0, 0, 0}; o_SetPSF(d, 143, z, 1);
@@ -1022,10 +1033,12 @@ struct EdgeGuard {
     }
     ~EdgeGuard() { if (set) o_SetPS(d, (IDirect3DPixelShader9*)s_curPs); }
 };
-static HRESULT WINAPI Hk_DrawP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, UINT b) { NoteDraw(); ShadowLogDraw(); LightLogDraw(d); FlareLogDraw(); if (FlareSkip()) return D3D_OK; ShadowJit j(d); EdgeGuard eg(d); BokehOff g(d); FxTest x(d); if (x.skip) return D3D_OK; HRESULT hr = o_DrawP(d, t, a, b); LightDumpAfter(d, [&] { o_DrawP(d, t, a, b); }); return hr; }
-static HRESULT WINAPI Hk_DrawIP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, INT a, UINT b, UINT c, UINT e, UINT f) { NoteDraw(); ShadowLogDraw(); LightLogDraw(d); FlareLogDraw(); if (FlareSkip()) return D3D_OK; ShadowJit j(d); EdgeGuard eg(d); BokehOff g(d); FxTest x(d); if (x.skip) return D3D_OK; HRESULT hr = o_DrawIP(d, t, a, b, c, e, f); LightDumpAfter(d, [&] { o_DrawIP(d, t, a, b, c, e, f); }); return hr; }
-static HRESULT WINAPI Hk_DrawPUP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, const void* b, UINT c) { NoteDraw(); ShadowLogDraw(); LightLogDraw(d); FlareLogDraw(); if (FlareSkip()) return D3D_OK; ShadowJit j(d); EdgeGuard eg(d); BokehOff g(d); FxTest x(d); if (x.skip) return D3D_OK; HRESULT hr = o_DrawPUP(d, t, a, b, c); LightDumpAfter(d, [&] { o_DrawPUP(d, t, a, b, c); }); return hr; }
-static DWORD ScaleBias(DWORD v, bool slope);
+static void BiasForDraw(IDirect3DDevice9* d);
+static HRESULT WINAPI Hk_DrawP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, UINT b) { NoteDraw(); BiasForDraw(d); ShadowLogDraw(); LightLogDraw(d); FlareLogDraw(); if (FlareSkip()) return D3D_OK; ShadowJit j(d); EdgeGuard eg(d); BokehOff g(d); FxTest x(d); if (x.skip) return D3D_OK; HRESULT hr = o_DrawP(d, t, a, b); LightDumpAfter(d, [&] { o_DrawP(d, t, a, b); }); return hr; }
+static HRESULT WINAPI Hk_DrawIP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, INT a, UINT b, UINT c, UINT e, UINT f) { NoteDraw(); BiasForDraw(d); ShadowLogDraw(); LightLogDraw(d); FlareLogDraw(); if (FlareSkip()) return D3D_OK; ShadowJit j(d); EdgeGuard eg(d); BokehOff g(d); FxTest x(d); if (x.skip) return D3D_OK; HRESULT hr = o_DrawIP(d, t, a, b, c, e, f); LightDumpAfter(d, [&] { o_DrawIP(d, t, a, b, c, e, f); }); return hr; }
+static HRESULT WINAPI Hk_DrawPUP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, const void* b, UINT c) { NoteDraw(); BiasForDraw(d); ShadowLogDraw(); LightLogDraw(d); FlareLogDraw(); if (FlareSkip()) return D3D_OK; ShadowJit j(d); EdgeGuard eg(d); BokehOff g(d); FxTest x(d); if (x.skip) return D3D_OK; HRESULT hr = o_DrawPUP(d, t, a, b, c); LightDumpAfter(d, [&] { o_DrawPUP(d, t, a, b, c); }); return hr; }
+static DWORD ScaleBias(DWORD v, bool slope, bool skinned);
+static bool s_biasSkinned = false;          // the slope bias last sent was the characters' amount
 static HRESULT WINAPI Hk_SetRS(IDirect3DDevice9* d, D3DRENDERSTATETYPE s, DWORD v) {
     if (s == D3DRS_DEPTHBIAS) s_rawConst = v;
     else if (s == D3DRS_ALPHABLENDENABLE) s_rsBlend = v;
@@ -1033,7 +1046,7 @@ static HRESULT WINAPI Hk_SetRS(IDirect3DDevice9* d, D3DRENDERSTATETYPE s, DWORD 
     else if (s == D3DRS_DESTBLEND) s_rsDst = v;
     else if (s == D3DRS_ZWRITEENABLE) s_rsZWrite = v;
     if (s == D3DRS_SLOPESCALEDEPTHBIAS) s_rawSlope = v;
-    if (s == D3DRS_DEPTHBIAS || s == D3DRS_SLOPESCALEDEPTHBIAS) v = ScaleBias(v, s == D3DRS_SLOPESCALEDEPTHBIAS);
+    if (s == D3DRS_DEPTHBIAS || s == D3DRS_SLOPESCALEDEPTHBIAS) v = ScaleBias(v, s == D3DRS_SLOPESCALEDEPTHBIAS, s_biasSkinned);
     if (g_cfg.dbgFxKeys && (s == D3DRS_DEPTHBIAS || s == D3DRS_SLOPESCALEDEPTHBIAS)) {
         static int n = 0;
         float f; memcpy(&f, &v, 4);
@@ -1041,18 +1054,26 @@ static HRESULT WINAPI Hk_SetRS(IDirect3DDevice9* d, D3DRENDERSTATETYPE s, DWORD 
     }
     return o_SetRS(d, s, v);
 }
-static DWORD ScaleBias(DWORD v, bool slope) {
+static DWORD ScaleBias(DWORD v, bool slope, bool skinned) {
     // Only the shadow passes set a depth bias (sun: slope -0.5, const -2.5e-6; other lights: -2, -2.4e-7). The slope
-    // part is counted per shadow-map texel, so a bigger map (and a widened light box) shrinks it in world terms, and
-    // faces and clothes start shadowing themselves near the edge of the light (small hard-edged patches and streaks).
-    // Scaling the slope part with the map keeps the game's own amount. The constant part is a plain depth offset that
-    // does not depend on the map size: scaling it too (1.09) pushed the lab lights' depth test far enough to see
-    // through walls (the robot's shadow on the corridor outside the lab, light lines at door edges).
+    // part is counted per shadow-map texel, so a bigger map (and a widened light box) shrinks it in world terms.
+    // Characters (skinned meshes) get the amount the game was tuned for at a 2048 map: with less, faces and clothes
+    // shadow themselves where the light only grazes them (small hard-edged patches and streaks, 1.07). The level
+    // itself gets what the game gives it at the shadow resolution you chose (the widened boxes and the doubled map
+    // only make its texels smaller, so those are made up for): with the characters' amount, the lab lights reached
+    // under the corridor walls by the BioDome lab and lit a thin teal line along their foot (1.09).
+    // The constant part is a plain depth offset that does not depend on the map size: scaling it too (1.09) pushed
+    // the lab lights' depth test far enough to see through walls (the robot's shadow on the corridor outside the lab).
     int st = s_biasStep;
     float k = 1.f;
     if (st != 5 && (slope || st == 6)) {
         if (slope) k = kBiasK[st];
-        if (g_cfg.shadowBiasFix) { int sz = GameShadowSize(); if (sz > 2048 && sz <= 16384) k *= sz / 2048.f; }
+        int sz = GameShadowSize();
+        if (g_cfg.shadowBiasFix && sz > 2048 && sz <= 16384) {
+            int chosen = g_cfg.shadowRes;
+            if (chosen != 1024 && chosen != 2048 && chosen != 4096 && chosen != 8192) chosen = sz;
+            k *= (skinned || st >= 6) ? sz / 2048.f : (float)sz / (float)std::max(std::min(chosen, sz), 2048);
+        }
         k *= s_boxK;   // a widened light box has smaller texels again
     }
     if (k != 1.f) { float f; memcpy(&f, &v, 4); f *= k; memcpy(&v, &f, 4); }
@@ -1060,7 +1081,15 @@ static DWORD ScaleBias(DWORD v, bool slope) {
 }
 static void ReapplyBias(IDirect3DDevice9* d) {
     // the game only sets the bias when its own value changes; when the box (and so the scale) changes, send it again
-    if (o_SetRS) { o_SetRS(d, D3DRS_SLOPESCALEDEPTHBIAS, ScaleBias(s_rawSlope, true)); o_SetRS(d, D3DRS_DEPTHBIAS, ScaleBias(s_rawConst, false)); }
+    if (o_SetRS) { o_SetRS(d, D3DRS_SLOPESCALEDEPTHBIAS, ScaleBias(s_rawSlope, true, s_biasSkinned)); o_SetRS(d, D3DRS_DEPTHBIAS, ScaleBias(s_rawConst, false, s_biasSkinned)); }
+}
+// Each draw into the shadow map: characters and the level get different slope biases (ScaleBias).
+static void BiasForDraw(IDirect3DDevice9* d) {
+    if (!s_dsAtlas || !o_SetRS) return;
+    bool sk = (s_curVsInfo.tags & kSkinned) != 0;
+    if (sk == s_biasSkinned) return;
+    s_biasSkinned = sk;
+    o_SetRS(d, D3DRS_SLOPESCALEDEPTHBIAS, ScaleBias(s_rawSlope, true, sk));
 }
 static HRESULT WINAPI Hk_SetPSB(IDirect3DDevice9* d, UINT start, const BOOL* b, UINT n) {
     if (b) for (UINT i = 0; i < n && start + i < 16; ++i) s_psB[start + i] = b[i];

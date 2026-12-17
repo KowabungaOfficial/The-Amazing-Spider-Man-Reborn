@@ -50,6 +50,19 @@ NEW IN 1.09
   reach through a wall. That part is now the game's own. Checked in the
   same scenes against the game run without the mod, and on faces, which
   still show none of the marks 1.07 fixed.
+- Lab light under the walls in Oscorp: walking past the BioDome lab (the
+  robot's lab), the lab's teal light got under the corridor walls and lit a
+  thin bright line along their foot (under the lab windows, and along the
+  walls of the corridor beyond). The cause was 1.07's shadow bias fix: the
+  slope part of the bias was made as large as the game's at a 2048 shadow
+  map for everything in the light's shadow, and walls seen almost edge-on
+  from the lab's light moved back far enough to let it through at the
+  bottom. Now only characters (faces, hair, clothes) get that amount, which
+  is what keeps the marks 1.07 fixed away; the level gets the amount the
+  game itself gives it at the shadow resolution you chose. Checked in the
+  lab, the lab corridor and the Rhino corridor, and on Gwen's face and hair.
+  The teal light in the corridors near the lab is the game's own: lamps
+  placed in the corridors themselves, without shadows, as without the mod.
 - Thin line of light on the BIOLAB doors in Oscorp (chapter 1, where the man
   in the suit comes out of a doorway towards Gwen): a diagonal line of light
   ran across the left door. The game draws it without the mod too. The lamp
