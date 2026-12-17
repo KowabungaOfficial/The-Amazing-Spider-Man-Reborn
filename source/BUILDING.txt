@@ -157,14 +157,23 @@ Design notes
       per second (90; 45 measured as about 50, 0 none), +0x74 the standing
       distance and +0x168 the walking/running distance (ground cameras: 1 /
       2.2, hunter 2 / 3), +0x80 the pitch. Cameras take in a change when they
-      are next switched to (a jump, a landing). Tried for 1.10 and left out:
-      Game.exe 0x4a28b0 copies a block's 0x19c bytes field by field (callers
-      0x5063c7, 0x587b55 / 0x587bda: camera requests of 0x1d0 / 0x1b0 bytes
-      built each frame from [obj+4]+0x1f4, the copy at +0xc, flags put in
-      copy +0x188); copies found in memory (every field but +0x70, +0x94 and
-      +0x190..0x198 the block's) already held the new values after a change,
-      and writing them did not change the walking camera's standing distance
-      until the next jump: the distance in use is kept elsewhere. Shift+F2..F11 (dbgFxKeys) list
+      are next switched to (a jump, a landing): the camera converts the block
+      into values of its own then. Found with a marker in the standing
+      distance (dbgFxKeys: Ctrl+Shift+F6 writes 1.0001234 / 2.0001234 into
+      the ground / hunter blocks, Ctrl+Shift+F7 lists every place holding
+      them, after a jump): the camera in use keeps, in the game's heap, X =
+      the standing distance (X+0xc = block data +0x78, X+0x50 the turn speed
+      in radians per second) and at X+0x198 a table of distance / height /
+      depth / pitch (radians) per way of moving, standing first (block data
+      +0x70, +0x74, +0x78, +0x7c) and walking next (data +0x164, ...). When a
+      setting changes, a thread searches private memory for that layout
+      (X and X+0x198 equal to the standing or walking distance, X+0xc,
+      X+0x19c, X+0x1a0, X+0x1a8 equal to the block's) and writes the new
+      distance at X and X+0x198 and the new speed at X+0x50 (only where it
+      holds 0, half or all of the block's speed); about 0.35 s, the ground
+      and hunter cameras found. Not tried in the fight camera. (Game.exe
+      0x4a28b0 copies whole blocks into per-frame camera requests, built from
+      [obj+4]+0x1f4; changing those copies changes nothing.) Shift+F2..F11 (dbgFxKeys) list
       the cameras, change fields and log the camera matrix
     - debug files: with dbgTaaKeys=1, F8 writes frames of 1024x576 crops
       (cap_<set>_<frame>_<k>.raw: 3 uint32 w, h, k, then BGRA rows) and F9

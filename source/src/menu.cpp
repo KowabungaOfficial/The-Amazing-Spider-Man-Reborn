@@ -325,7 +325,7 @@ static void TabPerformance() {
     if (ImGui::Checkbox("Same distance standing still", &same)) { g_cfg.camStandZoom = !same; Changed(); }
     Tip("The game moves the camera in close when Spider-Man stands still and back out when he walks or runs. "
         "On keeps it at the walking and running distance all the time.");
-    ImGui::TextDisabled("Camera options apply the next time the camera changes (a jump, a landing, a fight).");
+    ImGui::TextDisabled("Camera options apply at once (auto-center in fights: from the next fight).");
 }
 
 static void TabGraphics() {
