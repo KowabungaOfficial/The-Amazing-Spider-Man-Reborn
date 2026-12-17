@@ -79,6 +79,7 @@ static void* volatile s_cm = nullptr;
 static Event_t o_CmEvent;
 static int __fastcall Hk_CmEvent(void* self, void* edx, uint32_t ev, void* data) {
     s_cm = self;
+    SavesLogicTick();
     return o_CmEvent(self, edx, ev, data);
 }
 extern "C" { volatile LONG g_cmCalls[4]; void* g_cmOrig[4]; void AsmrCmThunk0(); void AsmrCmThunk1(); void AsmrCmThunk2(); void AsmrCmThunk3(); }
@@ -126,6 +127,7 @@ static Event_t o_LsEvent;
 static Dtor_t o_LsDtor;
 static int s_lsLogs = 0;
 static int __fastcall Hk_LsEvent(void* self, void* edx, uint32_t ev, void* data) {
+    SavesLogicTick();
     bool known = false;
     for (int i = 0; i < kLsMax; ++i) if (s_ls[i] == self) { known = true; break; }
     if (!known)

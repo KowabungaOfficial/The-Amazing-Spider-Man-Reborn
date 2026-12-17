@@ -176,6 +176,7 @@ void PatchesFrame() {
     ShadersFrame();
     CameraFrame();
     CutsceneFrame();
+    SavesFrame();
     AspectFix();
     AspectDiag();
     FovFrame();

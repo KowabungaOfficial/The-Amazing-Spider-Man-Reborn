@@ -150,7 +150,8 @@ static const Item kVideo[] = {
     // scale: 140% is about twice the pixels, 200% four times). Leaving a supersampling step puts the scale back.
     {"ASMR_ANTI_ALIASING", [](Choice* c) { C(c[0], 0, "ASMR_OFF"); C(c[1], 1, "ASMR_FXAA"); C(c[2], 6, "ASMR_FXAA_ULTRA"); C(c[3], 2, "ASMR_SMAA_LOW");
                                            C(c[4], 3, "ASMR_SMAA_MEDIUM"); C(c[5], 4, "ASMR_SMAA_HIGH"); C(c[6], 5, "ASMR_SMAA_ULTRA");
-                                           C(c[7], 102, "ASMR_SMAA_SSAA_2X"); C(c[8], 104, "ASMR_SMAA_SSAA_4X"); return 9; },
+                                           C(c[7], 7, "ASMR_TSMAA"); C(c[8], 8, "ASMR_TAA"); C(c[9], 102, "ASMR_SMAA_SSAA_2X");
+                                           C(c[10], 104, "ASMR_SMAA_SSAA_4X"); return 11; },
         [] { return g_cfg.aaMode == 5 && g_cfg.renderScale == 200 ? 104 : g_cfg.aaMode == 5 && g_cfg.renderScale == 140 ? 102 : g_cfg.aaMode; },
         [](int v) {
             int scale = v == 104 ? 200 : v == 102 ? 140 : (g_cfg.renderScale == 140 || g_cfg.renderScale == 200) ? 100 : g_cfg.renderScale;
@@ -158,6 +159,9 @@ static const Item kVideo[] = {
             bool restart = scale != g_cfg.renderScale;
             g_cfg.renderScale = scale;
             return restart; }},
+    // TAA's sharpness, 0 to 100% (shown with every choice; it only does something with TAA)
+    {"ASMR_TAA_SHARPNESS", [](Choice* c) { for (int i = 0; i <= 10; ++i) { char k[24]; snprintf(k, 24, "ASMR_P_%d", i * 10); C(c[i], i * 10, k); } return 11; },
+        [] { return (int)lroundf(g_cfg.taaSharp * 10.f) * 10; }, [](int v) { g_cfg.taaSharp = v / 100.f; return false; }},
     {"ASMR_MOTION_BLUR", OnOff, [] { return g_cfg.motionBlur; }, [](int v) { g_cfg.motionBlur = v; return true; }},
     {"ASMR_DOF", OnOff, [] { return g_cfg.dof; }, [](int v) { g_cfg.dof = v; return false; }},
     {"ASMR_BLOOM", OnOff, [] { return g_cfg.bloom; }, [](int v) { g_cfg.bloom = v; return false; }},
@@ -215,7 +219,7 @@ static int ValueString(const Item& it) {
 }
 static void Defaults(int pg) {
     if (pg == 0) {
-        g_cfg.vsync = 1; g_cfg.fpsCap = 0; g_cfg.fov = 0.f; g_cfg.aaMode = 6; g_cfg.fovLockCutscenes = 1;
+        g_cfg.vsync = 1; g_cfg.fpsCap = 0; g_cfg.fov = 0.f; g_cfg.aaMode = 6; g_cfg.taaSharp = 0.5f; g_cfg.fovLockCutscenes = 1;
         g_cfg.camCenter = 1; g_cfg.camCombatCenter = 1; g_cfg.camStandZoom = 1;
         g_cfg.motionBlur = 1; g_cfg.dof = 1; g_cfg.bloom = 1; g_cfg.vignetteOn = 0; g_cfg.chromaOn = 0;
     } else {

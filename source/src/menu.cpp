@@ -30,10 +30,17 @@ static LRESULT CALLBACK AsmrWndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_MOUSEMOVE) s_lastMouseMsg = GetTickCount();
     if (m == WM_KEYDOWN && w == VK_F8 && g_cfg.dbgTaaKeys && !(l & 0x40000000) && !(GetKeyState(VK_CONTROL) & 0x8000)) PostFxCaptureStart((GetKeyState(VK_SHIFT) & 0x8000) != 0);
     if (m == WM_KEYDOWN && w == VK_F9 && g_cfg.dbgTaaKeys && !(l & 0x40000000) && !(GetKeyState(VK_CONTROL) & 0x8000)) {
-        static const char* names[7] = {"Anti-aliasing off", "FXAA (the game's)", "SMAA Low", "SMAA Medium", "SMAA High", "SMAA Ultra", "FXAA Ultra"};
-        g_cfg.aaMode = (g_cfg.aaMode + 1) % 7;      // debug: compare the anti-aliasing choices
+        static const char* names[9] = {"Anti-aliasing off", "FXAA (the game's)", "SMAA Low", "SMAA Medium", "SMAA High", "SMAA Ultra", "FXAA Ultra", "Temporal SMAA", "TAA"};
+        g_cfg.aaMode = (g_cfg.aaMode + 1) % 9;      // debug: compare the anti-aliasing choices
         MenuNote(names[g_cfg.aaMode]);
         Log("Debug anti-aliasing: %s", names[g_cfg.aaMode]);
+    }
+    if (m == WM_KEYDOWN && w == VK_F12 && g_cfg.dbgTaaKeys && !(l & 0x40000000)) {
+        static const char* names[7] = {"Temporal SMAA: normal", "Temporal SMAA: show what counts as moved", "Temporal SMAA: no history", "Temporal SMAA: no offset",
+                                       "Temporal SMAA: no sharpening", "Temporal SMAA: no 2x2 block", "Temporal SMAA: history not held in"};
+        g_tsDbg = (g_tsDbg + 1) % 7;                // debug: Temporal SMAA's and TAA's parts
+        MenuNote(names[g_tsDbg]);
+        Log("Debug: %s", names[g_tsDbg]);
     }
     if (g_menuOpen && s_ready) {
         ImGui_ImplWin32_WndProcHandler(h, m, w, l);
@@ -323,12 +330,17 @@ static void TabPerformance() {
 
 static void TabGraphics() {
     ImGui::SeparatorText("Anti-aliasing");
-    static const char* am[] = {"Off", "FXAA (the game's)", "FXAA Ultra", "SMAA Low", "SMAA Medium", "SMAA High", "SMAA Ultra"};
-    static const int amv[] = {0, 1, 6, 2, 3, 4, 5};
-    ComboI("Anti-aliasing", &g_cfg.aaMode, am, amv, 7,
+    static const char* am[] = {"Off", "FXAA (the game's)", "FXAA Ultra", "SMAA Low", "SMAA Medium", "SMAA High", "SMAA Ultra", "Temporal SMAA", "TAA"};
+    static const int amv[] = {0, 1, 6, 2, 3, 4, 5, 7, 8};
+    ComboI("Anti-aliasing", &g_cfg.aaMode, am, amv, 9,
            "Smooths jagged edges where the game does it, before the HUD, so text and icons stay sharp. SMAA follows the "
            "shape of each edge and keeps textures crisp. FXAA Ultra (the default) catches more faint and long edges than FXAA, "
-           "then sharpens everything but the edges, so textures stay crisp. Applies at once.");
+           "then sharpens everything but the edges, so textures stay crisp. Temporal SMAA adds a second sample per pixel from the "
+           "frame before (the camera moves a quarter pixel each frame), which calms shimmering on thin and shiny detail. TAA blends "
+           "many frames, each seen from a slightly different spot: the most stable picture, a little softer; characters keep "
+           "their detail. Applies at once.");
+    if (g_cfg.aaMode == 8)
+        SliderF("TAA sharpness", &g_cfg.taaSharp, 0.f, 1.f, "%.2f", "How much TAA's picture is sharpened (contrast-adaptive, so edges do not ring). 0 shows TAA as it blends.");
     ImGui::TextDisabled("For supersampling on top, raise Render scale on the Display tab (140%% is about 2x, 200%% is 4x).");
     ImGui::SeparatorText("Quality");
     static const char* pn[] = {"Very Low", "Low", "Medium", "High", "Amazing", "Custom"};
@@ -537,6 +549,44 @@ static void TabFixes() {
     if (ImGui::Button("Open mod folder")) ShellExecuteW(nullptr, L"open", g_modDir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 }
 
+static void TabSaves() {
+    if (!SavesReady()) {
+        ImGui::TextWrapped("Saving from the mod isn't available with this version of the game (GameLogic.dll is not the known one).");
+        return;
+    }
+    ImGui::TextWrapped("The game saves on its own at checkpoints (its autosave). Your save is a second save, made when you choose: "
+                       "the game writes it the same way, next to its own, and it keeps where Spider-Man stood.");
+    ImGui::SeparatorText("Your save");
+    const char* when = SavesWhen();
+    int known = SavesSlotKnown();
+    if (when && known != 0) ImGui::Text("Saved %s%s", when, SavesHasPlace() ? ", with where you stood" : "");
+    else if (known == 1) ImGui::Text("Saved (no details: ASMReborn\\saves\\yoursave.txt is missing)");
+    else ImGui::TextDisabled("No save yet");
+    bool can = SavesInGame();
+    ImGui::BeginDisabled(!can);
+    if (ImGui::Button(when || known == 1 ? "Save now (replaces your save)" : "Save now")) SavesRequestSave();
+    ImGui::EndDisabled();
+    Tip("Saves the game right now as your save. The game's autosave is left as it is. Works while you play: not in the main "
+        "menu, on a loading screen or in a cutscene.");
+    if (!can) { ImGui::SameLine(); ImGui::TextDisabled("(while you play)"); }
+    Check("F5 saves too", &g_cfg.quickSaveKey, "Press F5 during play to save your save.");
+    Check("Put me back where I saved", &g_cfg.saveSpot,
+          "The game's saves keep the story's progress, not where you stand: it always starts you at the last checkpoint. With "
+          "this on, your save also keeps where you stood, and loading it moves Spider-Man there once the loading screen is gone. "
+          "If the ground there isn't loaded and he falls, he goes back to the checkpoint.");
+    ImGui::SeparatorText("Loading");
+    bool slot = SavesFromSlot();
+    if (ImGui::RadioButton("CONTINUE plays from the game's autosave", !slot)) SavesSetFromSlot(false);
+    ImGui::BeginDisabled(known != 1);
+    if (ImGui::RadioButton("CONTINUE plays from your save (once)", slot)) SavesSetFromSlot(true);
+    ImGui::EndDisabled();
+    ImGui::TextWrapped("In the main menu: choose here, close this menu, then CONTINUE. While playing: choose here, then pause and "
+                       "QUIT TO MAIN MENU, then CONTINUE. It applies to that one CONTINUE: the game's autosave is kept as it is, "
+                       "and the game goes on autosaving at checkpoints from there.");
+    const char* st = SavesStatus();
+    if (*st) { ImGui::Spacing(); ImGui::TextColored(ImVec4(1.f, 0.85f, 0.4f, 1.f), "%s", st); }
+}
+
 static void TabAbout() {
     ImGui::Text("%s %s", ASMR_NAME, ASMR_VERSION);
     ImGui::TextWrapped("Modern PC fixes and options for The Amazing Spider-Man (2012).");
@@ -672,7 +722,7 @@ void MenuDraw(IDirect3DDevice9* dev) {
             if (ImGui::BeginTabBar("tabs")) {
                 struct { const char* name; void (*fn)(); } tabs[] = {
                     {"Display", TabDisplay}, {"Performance & FOV", TabPerformance}, {"Graphics", TabGraphics},
-                    {"Post-processing", TabPostFx}, {"Controller", TabController}, {"Fixes", TabFixes}, {"About", TabAbout}};
+                    {"Post-processing", TabPostFx}, {"Controller", TabController}, {"Saves", TabSaves}, {"Fixes", TabFixes}, {"About", TabAbout}};
                 const int nTabs = (int)(sizeof(tabs) / sizeof(tabs[0]));
                 static int curTab = 0;
                 int force = -1;

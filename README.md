@@ -1,6 +1,6 @@
 # The Amazing Spider-Man Reborn
 
-The Amazing Spider-Man (2012) on modern PCs. Now with 4K and ultrawide, 120 fps and beyond at the right game speed, a FOV slider up to 120, render scale, SMAA anti-aliasing, camera options, sharper shadows, lots of post-processing, two new tabs of video and graphics settings inside the game's own Settings menu, support for almost every controller, smooth cutscenes, and Vulkan through DXVK.
+The Amazing Spider-Man (2012) on modern PCs. Now with 4K and ultrawide, 120 fps and beyond at the right game speed, a FOV slider up to 120, render scale, SMAA, Temporal SMAA and TAA anti-aliasing, saving where you stand, camera options, sharper shadows, lots of post-processing, two new tabs of video and graphics settings inside the game's own Settings menu, support for almost every controller, smooth cutscenes, and Vulkan through DXVK.
 
 > [!WARNING]
 > Claude Opus 5.5 was used to do a lot of this work.
@@ -74,7 +74,7 @@ To uninstall, do the same as on Windows and clear the launch options.
 
 - **Vulkan (DXVK):** Proton already draws Direct3D 9 with its own DXVK, so the game runs on Vulkan either way: set to
   Vulkan it uses the mod's DXVK from `ASMReborn/dxvk`, set to DirectX 9 it uses Proton's.
-- **Anti-aliasing and post-processing** (SMAA, FXAA and the looks) are compiled while the game runs, with the shader
+- **Anti-aliasing and post-processing** (SMAA, FXAA, Temporal SMAA, TAA and the looks) are compiled while the game runs, with the shader
   compiler Proton provides. If the F1 menu says *Post-processing error: Shader compile failed*, install Microsoft's
   compiler into the game's Proton prefix with [Protontricks](https://github.com/Matoking/protontricks):
   ```
@@ -112,7 +112,19 @@ Features
   be paired with 2x or 4x supersampling (render scale 140% or 200%). FXAA Ultra is FXAA's full algorithm set stricter
   than its best preset (lower edge threshold, a 16-step search that follows an edge about 43 pixels each way), then
   contrast-adaptive sharpening everywhere but on the edges it smoothed, so long, nearly flat edges lose their steps and
-  textures stay crisp. TAA is gone.
+  textures stay crisp.
+- **Temporal SMAA:** SMAA Ultra on two pictures half a pixel apart, each pixel blended with the frame before where that
+  is still the same thing (SMAA T2x, reprojected with the scene's depth and the camera's motion), then textures
+  sharpened back. Smoother long edges than SMAA Ultra, no trail behind moving characters, about 2.5 ms a frame more
+  than SMAA Ultra at 7680x4320.
+- **TAA, rebuilt, with TAA sharpness:** eight sub-pixel offsets, depth reprojection, a colour box around each pixel and
+  characters marked each frame so they keep their detail and leave no trail. Standing still in the Oscorp corridor the
+  floor's fine detail measured 93 (no anti-aliasing 111, the old TAA 22). Both temporal modes shift the world's draws
+  at the Direct3D level (Game.exe is not changed); their shaders are made once in the background and kept in
+  `ASMReborn/cache`.
+- **Saves:** save right where you are (F1 menu, Saves, or F5) as a second save next to the game's autosave, written
+  by the game in its own format, and choose whether CONTINUE plays from the autosave or from your save; with your save,
+  Spider-Man is put back where you saved.
 - **Shadows:** shadow resolution up to 8192 for every light's own shadow (the shadow map is twice that each way, as each
   light has a quarter of it). Sharp character shadows: every shadowed light uses its whole part of the shadow map (the
   game used a quarter or half of it for most lights), so shadows cast onto characters have 2 to 4 times the detail. The shadow bias follows the resolution, so
@@ -141,7 +153,7 @@ Settings (main menu or pause menu), or F1 / Back + Start for the mod's own menu.
 
 | Tab | Options |
 | --- | --- |
-| VIDEO | Resolution, aspect ratio, render scale, display mode, VSync, frame rate, field of view, cutscene FOV lock, camera auto-center (Off, Slow, Normal), auto-center in fights, zoom in when standing, lip sync, anti-aliasing (Off, FXAA, FXAA Ultra, SMAA Low to Ultra, SMAA + SSAA 2x or 4x), motion blur, depth of field, bloom, vignette, chromatic aberration |
+| VIDEO | Resolution, aspect ratio, render scale, display mode, VSync, frame rate, field of view, cutscene FOV lock, camera auto-center (Off, Slow, Normal), auto-center in fights, zoom in when standing, lip sync, anti-aliasing (Off, FXAA, FXAA Ultra, SMAA Low to Ultra, Temporal SMAA, TAA, SMAA + SSAA 2x or 4x), TAA sharpness, motion blur, depth of field, bloom, vignette, chromatic aberration |
 | GRAPHICS | Quality preset, texture filtering, shadow quality, shadow resolution, character shadows, ambient occlusion, light shafts, god rays, particles, level of detail, city life density, heat haze, halo glow, lens flare, Web Rush overlay, HUD at screen edges |
 | F1 menu | All of the above, plus post-processing, controller settings and fixes |
 

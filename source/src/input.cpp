@@ -234,6 +234,17 @@ static bool VirtualPad(XINPUT_GAMEPAD& g) {
     if (k && !ctrlO) { rbLatch = !rbLatch; Log("Virtual pad: RB %s", rbLatch ? "held" : "released"); }
     ctrlO = k;
     if (rbLatch) g.wButtons |= XINPUT_GAMEPAD_RIGHT_SHOULDER;
+    // Ctrl+6: the camera keeps turning right at half speed, Ctrl+3: Spider-Man keeps walking forward, each until
+    // pressed again (to capture frames in motion while other keys are pressed)
+    static bool turnLatch = false, walkLatch = false, ctrl6 = false, ctrl3 = false;
+    bool c = (GetAsyncKeyState(VK_CONTROL) & 0x8000) != 0;
+    bool k6 = c && (GetAsyncKeyState('6') & 0x8000), k3 = c && (GetAsyncKeyState('3') & 0x8000);
+    if (k6 && !ctrl6) { turnLatch = !turnLatch; Log("Virtual pad: camera turn %s", turnLatch ? "held" : "released"); }
+    if (k3 && !ctrl3) { walkLatch = !walkLatch; Log("Virtual pad: walk %s", walkLatch ? "held" : "released"); }
+    ctrl6 = k6; ctrl3 = k3;
+    if (turnLatch) g.sThumbRX = 16000;
+    if (walkLatch) g.sThumbLY = 16000;
+    if (c) return true;
     for (const VKey& k : kVPad)
         if (GetAsyncKeyState(k.vk) & 0x8000) {
             g.wButtons |= k.btn;
@@ -601,7 +612,7 @@ static HMODULE WINAPI Hk_LoadLibraryA(LPCSTR name) {
     HMODULE m = o_LoadLibraryA(name);
     if (!game) return m;
     Log("LoadLibraryA(%s) -> %p", name ? name : "", m);
-    if (m && name && StrStrIA_(name, "GameLogic.dll")) { NativeMenuInstall(m); CutsceneInstall(m); }
+    if (m && name && StrStrIA_(name, "GameLogic.dll")) { NativeMenuInstall(m); CutsceneInstall(m); SavesInstall(m); }
     if (m && name && StrStrIA_(name, "D3DCompiler")) GfxProbeCompiler(m);
     if (!m && name && StrStrIA_(name, "xinput1_3")) {
         m = o_LoadLibraryA("xinput1_4.dll");

@@ -18,7 +18,7 @@ static const Field kFields[] = {
     FI("Graphics", motionBlur), FI("Graphics", bloom), FI("Graphics", heat), FI("Graphics", halo),
     FI("Graphics", particles), FI("Graphics", lightShafts), FI("Graphics", godRays),
     FI("Graphics", shadowDetail), FI("Graphics", ssao), FI("Graphics", drawDistance),
-    FI("Graphics", cityLife), FI("Graphics", shadowNoPCF), FI("Graphics", shadowRes), FI("Graphics", shadowBiasFix), FI("Graphics", shadowEdgeFix), FI("Graphics", lightLeakFix), FI("Graphics", screenFxFit), FI("Graphics", webRushOverlay), FI("Graphics", hudEdges), FI("Menu", menuHoverTabs), FI("Graphics", lensFlare), FI("Graphics", shadowPerLight), FI("Graphics", shadowTapFix), FI("Graphics", shadowFullBoxes), FI("Graphics", aaMode),
+    FI("Graphics", cityLife), FI("Graphics", shadowNoPCF), FI("Graphics", shadowRes), FI("Graphics", shadowBiasFix), FI("Graphics", shadowEdgeFix), FI("Graphics", lightLeakFix), FI("Graphics", screenFxFit), FI("Graphics", webRushOverlay), FI("Graphics", hudEdges), FI("Menu", menuHoverTabs), FI("Graphics", lensFlare), FI("Graphics", shadowPerLight), FI("Graphics", shadowTapFix), FI("Graphics", shadowFullBoxes), FI("Graphics", aaMode), FF("PostFX", taaSharp),
     FI("PostFX", pfxEnabled), FI("PostFX", pfxPreset),
     FF("PostFX", lumaClamp), FF("PostFX", chroma), FI("PostFX", chromaOn), FI("PostFX", vignetteOn), FI("PostFX", bloomFx), FF("PostFX", bloomAmount),
     FF("PostFX", bloomThreshold), FF("PostFX", bloomRadius), FF("PostFX", exposure),
@@ -31,9 +31,10 @@ static const Field kFields[] = {
     FF("Controller", stickCurve), FF("Controller", camSensX), FF("Controller", camSensY),
     FI("Controller", invertX), FI("Controller", invertY), FF("Controller", vibration),
     FI("Controller", swapAB), FI("Controller", menuCombo),
+    FI("Saves", quickSaveKey), FI("Saves", saveSpot),
     FI("Fixes", skipIntros), FI("Fixes", skipLauncher), FI("Fixes", autoLaa), FI("Fixes", nativeRows), FI("Fixes", modeFilter), FI("Fixes", cpuThreads), FI("Fixes", dxvkHud),
     FI("Fixes", dxvkAniso), FI("Fixes", gpuNvidia), FF("Fixes", lodBias), FI("Fixes", frameLatency), FI("Fixes", firstRunDone),
-    FI("Debug", dbgNoInput), FI("Debug", dbgNoWindow), FI("Debug", dbgNoMisc), FI("Debug", dbgNoPatches), FI("Debug", dbgNoDiag), FI("Debug", dbgPassthrough), FI("Debug", dbgNoXinput), FI("Debug", dbgXinputDelay), FI("Debug", dbgNoFovWatch), FI("Debug", dbgNoVeh), FI("Debug", dbgNoDiagHooks), FI("Debug", dbgFovAll), FI("Debug", dbgFovMode), FI("Debug", dbgFovWatch), FI("Debug", dbgSpeedProbe), FI("Debug", dbgGfxProbe), FI("Debug", dbgCutsceneProbe), FI("Debug", dbgTaaKeys), FI("Debug", dbgVirtualPad), FI("Debug", dbgStallDump), FI("Debug", dbgShaderDump), FI("Debug", dbgLoadProbe), FI("Debug", dbgFxKeys),
+    FI("Debug", dbgNoInput), FI("Debug", dbgNoWindow), FI("Debug", dbgNoMisc), FI("Debug", dbgNoPatches), FI("Debug", dbgNoDiag), FI("Debug", dbgPassthrough), FI("Debug", dbgNoXinput), FI("Debug", dbgXinputDelay), FI("Debug", dbgNoFovWatch), FI("Debug", dbgNoVeh), FI("Debug", dbgNoDiagHooks), FI("Debug", dbgFovAll), FI("Debug", dbgFovMode), FI("Debug", dbgFovWatch), FI("Debug", dbgSpeedProbe), FI("Debug", dbgGfxProbe), FI("Debug", dbgCutsceneProbe), FI("Debug", dbgTaaKeys), FI("Debug", dbgVirtualPad), FI("Debug", dbgStallDump), FI("Debug", dbgShaderDump), FI("Debug", dbgLoadProbe), FI("Debug", dbgFxKeys), FI("Debug", dbgSaveProbe),
 };
 
 static std::wstring IniPath() { return g_modDir + L"ASMReborn.ini"; }
@@ -78,7 +79,10 @@ void SettingsLoad() {
     // The game's own anti-aliasing stays on (FXAA high), so the game always draws its FXAA pass, before the HUD;
     // the mod's anti-aliasing setting decides what that pass draws (PostFxGameAa), and changing it needs no restart.
     s.aa = 3;
-    if (s.aaMode < 0 || s.aaMode > 6) s.aaMode = 6;
+    // 1.09's TAA switch: someone who had TAA on and has not chosen an anti-aliasing since keeps TAA
+    if (exists && GetPrivateProfileIntW(L"PostFX", L"taa", 0, ini.c_str()) == 1 && !GetPrivateProfileIntW(L"Graphics", L"aaMode", 0, ini.c_str())) s.aaMode = 8;
+    if (s.aaMode < 0 || s.aaMode > 8) s.aaMode = 6;
+    if (!(s.taaSharp >= 0.f && s.taaSharp <= 1.f)) s.taaSharp = 0.5f;
     g_cfg = s;
     if (!exists) SettingsSave();
 }
@@ -89,8 +93,8 @@ void SettingsSave() {
     WritePrivateProfileStringW(L"About", L"Mod", L"" ASMR_NAME " " ASMR_VERSION, ini.c_str());
     WritePrivateProfileStringW(L"About", L"Note", L"Change these in game: press F1 or Back+Start", ini.c_str());
     WritePrivateProfileStringW(L"Fixes", L"cpuLimit", nullptr, ini.c_str());   // replaced by cpuThreads in 1.00
-    // gone in 1.10: TAA and what went with it (anti-aliasing is aaMode now), and the mod's second FXAA
-    static const wchar_t* kGone[][2] = {{L"PostFX", L"taa"}, {L"PostFX", L"taaSharp"}, {L"PostFX", L"taaStrength"}, {L"PostFX", L"fxaa"},
+    // gone in 1.10: 1.09's TAA switch and strength (TAA is aaMode 8 now; its sharpness stays), and the mod's second FXAA
+    static const wchar_t* kGone[][2] = {{L"PostFX", L"taa"}, {L"PostFX", L"taaStrength"}, {L"PostFX", L"fxaa"},
                                         {L"Graphics", L"shadowAA"}, {L"Graphics", L"shadowAAWidth"}};
     for (auto& g : kGone) WritePrivateProfileStringW(g[0], g[1], nullptr, ini.c_str());
     for (auto& f : kFields) {

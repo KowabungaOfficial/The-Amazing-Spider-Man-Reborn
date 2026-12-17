@@ -469,6 +469,21 @@
  "ASMR_X_16": {
   "en": "16X"
  },
+ "ASMR_P_0": {
+  "en": "0%"
+ },
+ "ASMR_P_10": {
+  "en": "10%"
+ },
+ "ASMR_P_20": {
+  "en": "20%"
+ },
+ "ASMR_P_30": {
+  "en": "30%"
+ },
+ "ASMR_P_40": {
+  "en": "40%"
+ },
  "ASMR_P_50": {
   "en": "50%"
  },
@@ -772,6 +787,25 @@
   "it": "SMAA ULTRA",
   "ru": "SMAA УЛЬТРА",
   "es": "SMAA ULTRA"
+ },
+ "ASMR_TSMAA": {
+  "en": "TEMPORAL SMAA",
+  "fr": "SMAA TEMPOREL",
+  "de": "TEMPORALES SMAA",
+  "it": "SMAA TEMPORALE",
+  "ru": "ВРЕМЕННОЕ SMAA",
+  "es": "SMAA TEMPORAL"
+ },
+ "ASMR_TAA": {
+  "en": "TAA"
+ },
+ "ASMR_TAA_SHARPNESS": {
+  "en": "TAA SHARPNESS",
+  "fr": "NETTETÉ DU TAA",
+  "de": "TAA-SCHÄRFE",
+  "it": "NITIDEZZA TAA",
+  "ru": "РЕЗКОСТЬ TAA",
+  "es": "NITIDEZ DEL TAA"
  },
  "ASMR_SMAA_SSAA_2X": {
   "en": "SMAA + SSAA 2X",
