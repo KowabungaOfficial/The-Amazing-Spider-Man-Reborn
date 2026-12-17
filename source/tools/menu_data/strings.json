@@ -469,6 +469,21 @@
  "ASMR_X_16": {
   "en": "16X"
  },
+ "ASMR_P_0": {
+  "en": "0%"
+ },
+ "ASMR_P_10": {
+  "en": "10%"
+ },
+ "ASMR_P_20": {
+  "en": "20%"
+ },
+ "ASMR_P_30": {
+  "en": "30%"
+ },
+ "ASMR_P_40": {
+  "en": "40%"
+ },
  "ASMR_P_50": {
   "en": "50%"
  },
@@ -773,6 +788,25 @@
   "ru": "SMAA УЛЬТРА",
   "es": "SMAA ULTRA"
  },
+ "ASMR_TSMAA": {
+  "en": "TEMPORAL SMAA",
+  "fr": "SMAA TEMPOREL",
+  "de": "TEMPORALES SMAA",
+  "it": "SMAA TEMPORALE",
+  "ru": "ВРЕМЕННОЕ SMAA",
+  "es": "SMAA TEMPORAL"
+ },
+ "ASMR_TAA": {
+  "en": "TAA"
+ },
+ "ASMR_TAA_SHARPNESS": {
+  "en": "TAA SHARPNESS",
+  "fr": "NETTETÉ DU TAA",
+  "de": "TAA-SCHÄRFE",
+  "it": "NITIDEZZA TAA",
+  "ru": "РЕЗКОСТЬ TAA",
+  "es": "NITIDEZ DEL TAA"
+ },
  "ASMR_SMAA_SSAA_2X": {
   "en": "SMAA + SSAA 2X",
   "fr": "SMAA + SSAA 2X",
@@ -820,5 +854,69 @@
   "it": "ZOOM DA FERMO",
   "ru": "ПРИБЛИЖЕНИЕ НА МЕСТЕ",
   "es": "ZOOM AL ESTAR QUIETO"
+ },
+ "ASMR_LOAD_GAME": {
+  "en": "LOAD GAME",
+  "fr": "CHARGER UNE PARTIE",
+  "de": "SPIEL LADEN",
+  "it": "CARICA PARTITA",
+  "ru": "ЗАГРУЗИТЬ ИГРУ",
+  "es": "CARGAR PARTIDA"
+ },
+ "ASMR_MISC": {
+  "en": "MISC",
+  "fr": "DIVERS",
+  "de": "SONSTIGES",
+  "it": "ALTRO",
+  "ru": "ПРОЧЕЕ",
+  "es": "OTROS"
+ },
+ "ASMR_BACK": {
+  "en": "BACK",
+  "fr": "RETOUR",
+  "de": "ZURÜCK",
+  "it": "INDIETRO",
+  "ru": "НАЗАД",
+  "es": "VOLVER"
+ },
+ "ASMR_CURRENT_AUTOSAVE": {
+  "en": "CURRENT AUTOSAVE",
+  "fr": "SAUVEGARDE AUTO ACTUELLE",
+  "de": "AKTUELLE AUTOSPEICHERUNG",
+  "it": "SALVATAGGIO AUTOMATICO ATTUALE",
+  "ru": "ТЕКУЩЕЕ АВТОСОХРАНЕНИЕ",
+  "es": "AUTOGUARDADO ACTUAL"
+ },
+ "ASMR_PREVIOUS_AUTOSAVES": {
+  "en": "PREVIOUS AUTOSAVES",
+  "fr": "SAUVEGARDES AUTO PRÉCÉDENTES",
+  "de": "FRÜHERE AUTOSPEICHERUNGEN",
+  "it": "SALVATAGGI AUTOMATICI PRECEDENTI",
+  "ru": "ПРЕДЫДУЩИЕ АВТОСОХРАНЕНИЯ",
+  "es": "AUTOGUARDADOS ANTERIORES"
+ },
+ "ASMR_EMPTY": {
+  "en": "EMPTY",
+  "fr": "VIDE",
+  "de": "LEER",
+  "it": "VUOTO",
+  "ru": "ПУСТО",
+  "es": "VACÍO"
+ },
+ "ASMR_LOAD_CURRENT_Q": {
+  "en": "Are you sure you want to load the current autosave?",
+  "fr": "Voulez-vous vraiment charger la sauvegarde automatique actuelle ?",
+  "de": "Willst du wirklich die aktuelle automatische Speicherung laden?",
+  "it": "Vuoi davvero caricare il salvataggio automatico attuale?",
+  "ru": "Действительно загрузить текущее автосохранение?",
+  "es": "¿Seguro que quieres cargar el autoguardado actual?"
+ },
+ "ASMR_LOAD_PREVIOUS_Q": {
+  "en": "Are you sure you want to load the previous autosave?",
+  "fr": "Voulez-vous vraiment charger la sauvegarde automatique précédente ?",
+  "de": "Willst du wirklich die frühere automatische Speicherung laden?",
+  "it": "Vuoi davvero caricare il salvataggio automatico precedente?",
+  "ru": "Действительно загрузить предыдущее автосохранение?",
+  "es": "¿Seguro que quieres cargar el autoguardado anterior?"
  }
 }

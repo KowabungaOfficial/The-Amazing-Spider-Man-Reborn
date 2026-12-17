@@ -54,7 +54,7 @@ struct Settings {
     // game graphics (written to the registry for the engine)
     int preset        = 4;     // 0..4, 5 = custom
     int aa            = 3;     // the game's own anti-aliasing (registry): kept at 3 (FXAA high) so the game draws its FXAA pass
-    int aaMode        = 6;     // what that pass draws: 0 off, 1 FXAA, 2..5 SMAA low / medium / high / ultra, 6 FXAA Ultra (default)
+    int aaMode        = 6;     // what that pass draws: 0 off, 1 FXAA, 2..5 SMAA low / medium / high / ultra, 6 FXAA Ultra (default), 7 Temporal SMAA, 8 TAA
     int aniso         = 16;
     int dof           = 1;
     int motionBlur    = 1;
@@ -83,6 +83,7 @@ struct Settings {
     int   pfxEnabled  = 1;
     int   pfxPreset   = 1;
     float sharpen     = 0.35f;
+    float taaSharp    = 0.5f;    // TAA sharpness (CAS amount, 0..1)
     float chroma      = 0.0f;
     int   chromaOn    = 1;     // master switch for chromatic aberration
     int   vignetteOn  = 1;     // master switch for the vignette
@@ -141,7 +142,7 @@ struct Settings {
     int   aspectFix    = 1;    // give the game the picture's real shape (ultrawide and other shapes)
     int   firstRunDone = 0;
     // debugging switches ([Debug] in the ini)
-    int   dbgNoInput = 0, dbgNoWindow = 0, dbgNoMisc = 0, dbgNoPatches = 0, dbgNoDiag = 0, dbgPassthrough = 0, dbgNoXinput = 0, dbgXinputDelay = 0, dbgNoFovWatch = 0, dbgNoVeh = 0, dbgNoDiagHooks = 0, dbgFovAll = 0, dbgFovMode = 0, dbgFovWatch = 0, dbgSpeedProbe = 0, dbgGfxProbe = 0, dbgCutsceneProbe = 0, dbgTaaKeys = 0, dbgVirtualPad = 0, dbgStallDump = 0, dbgShaderDump = 0, dbgLoadProbe = 0, dbgFxKeys = 0;
+    int   dbgNoInput = 0, dbgNoWindow = 0, dbgNoMisc = 0, dbgNoPatches = 0, dbgNoDiag = 0, dbgPassthrough = 0, dbgNoXinput = 0, dbgXinputDelay = 0, dbgNoFovWatch = 0, dbgNoVeh = 0, dbgNoDiagHooks = 0, dbgFovAll = 0, dbgFovMode = 0, dbgFovWatch = 0, dbgSpeedProbe = 0, dbgGfxProbe = 0, dbgCutsceneProbe = 0, dbgTaaKeys = 0, dbgVirtualPad = 0, dbgStallDump = 0, dbgShaderDump = 0, dbgLoadProbe = 0, dbgFxKeys = 0, dbgSaveProbe = 0;
 };
 
 extern Settings g_cfg;
@@ -176,6 +177,8 @@ int  AutoFps();
 void PkzPatchApply();
 void NativeMenuInstall(HMODULE gameLogic);
 void CutsceneInstall(HMODULE gameLogic);
+void SavesInstall(HMODULE gameLogic);
+void SavesLogicTick();
 void CutsceneFrame();
 bool CutsceneActive();
 bool LoadingScreenUp();
@@ -215,6 +218,10 @@ void PostFxCapture(IDirect3DDevice9* dev);
 bool PostFxGameAa(IDirect3DDevice9* dev);
 void PostFxAaBeforeUi(IDirect3DDevice9* dev);   // the first HUD or menu draw of a frame
 void PostFxAaPresent(IDirect3DDevice9* dev);    // Present: a frame without one
+void AaCaptureDepth(IDirect3DTexture9* t, UINT w, UINT h);   // gfxprobe: the game made its scene depth (INTZ)
+bool AaJitter(float* jx, float* jy);               // Temporal SMAA: this frame's offset for world draws (clip space)
+bool ShadersWorldCamera(float* vp16);              // the most-drawn world camera since the last call (rows c0..c3)
+extern int g_tsDbg;                                // Temporal SMAA debug (F12): 1 moved view, 2 no history, 3 no offset, 4 no sharpening, 5 no 2x2 block, 6 history not held in
 extern bool g_aaDone;
 extern volatile bool g_modDraw;        // the mod draws its own pass in the game's frame: hooks pass calls on
 

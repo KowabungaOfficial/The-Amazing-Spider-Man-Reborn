@@ -35,6 +35,9 @@ static HRESULT WINAPI Hk_CreateTexture(IDirect3DDevice9* d, UINT w, UINT h, UINT
         Note("texture", w, h, f, usage, pool, lv, __builtin_return_address(0));
     HRESULT hr = o_CreateTexture(d, w, h, lv, usage, f, pool, t, sh);
     if (SUCCEEDED(hr) && t && *t) { extern void FlareTextureCreated(void*); FlareTextureCreated(*t); }
+    // the scene's depth, which the game keeps in a readable INTZ texture: Temporal SMAA reprojects with it
+    if (SUCCEEDED(hr) && t && *t && f == (D3DFORMAT)MAKEFOURCC('I', 'N', 'T', 'Z') && (usage & D3DUSAGE_DEPTHSTENCIL) && InGameCode(__builtin_return_address(0)))
+        AaCaptureDepth(*t, w, h);
     return hr;
 }
 static HRESULT WINAPI Hk_CreateRT(IDirect3DDevice9* d, UINT w, UINT h, D3DFORMAT f, D3DMULTISAMPLE_TYPE ms, DWORD q, BOOL lock, IDirect3DSurface9** s, HANDLE* sh) {

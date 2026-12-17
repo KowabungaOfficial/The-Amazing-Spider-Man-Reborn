@@ -30,10 +30,17 @@ static LRESULT CALLBACK AsmrWndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_MOUSEMOVE) s_lastMouseMsg = GetTickCount();
     if (m == WM_KEYDOWN && w == VK_F8 && g_cfg.dbgTaaKeys && !(l & 0x40000000) && !(GetKeyState(VK_CONTROL) & 0x8000)) PostFxCaptureStart((GetKeyState(VK_SHIFT) & 0x8000) != 0);
     if (m == WM_KEYDOWN && w == VK_F9 && g_cfg.dbgTaaKeys && !(l & 0x40000000) && !(GetKeyState(VK_CONTROL) & 0x8000)) {
-        static const char* names[7] = {"Anti-aliasing off", "FXAA (the game's)", "SMAA Low", "SMAA Medium", "SMAA High", "SMAA Ultra", "FXAA Ultra"};
-        g_cfg.aaMode = (g_cfg.aaMode + 1) % 7;      // debug: compare the anti-aliasing choices
+        static const char* names[9] = {"Anti-aliasing off", "FXAA (the game's)", "SMAA Low", "SMAA Medium", "SMAA High", "SMAA Ultra", "FXAA Ultra", "Temporal SMAA", "TAA"};
+        g_cfg.aaMode = (g_cfg.aaMode + 1) % 9;      // debug: compare the anti-aliasing choices
         MenuNote(names[g_cfg.aaMode]);
         Log("Debug anti-aliasing: %s", names[g_cfg.aaMode]);
+    }
+    if (m == WM_KEYDOWN && w == VK_F12 && g_cfg.dbgTaaKeys && !(l & 0x40000000)) {
+        static const char* names[7] = {"Temporal SMAA: normal", "Temporal SMAA: show what counts as moved", "Temporal SMAA: no history", "Temporal SMAA: no offset",
+                                       "Temporal SMAA: no sharpening", "Temporal SMAA: no 2x2 block", "Temporal SMAA: history not held in"};
+        g_tsDbg = (g_tsDbg + 1) % 7;                // debug: Temporal SMAA's and TAA's parts
+        MenuNote(names[g_tsDbg]);
+        Log("Debug: %s", names[g_tsDbg]);
     }
     if (g_menuOpen && s_ready) {
         ImGui_ImplWin32_WndProcHandler(h, m, w, l);
@@ -323,12 +330,17 @@ static void TabPerformance() {
 
 static void TabGraphics() {
     ImGui::SeparatorText("Anti-aliasing");
-    static const char* am[] = {"Off", "FXAA (the game's)", "FXAA Ultra", "SMAA Low", "SMAA Medium", "SMAA High", "SMAA Ultra"};
-    static const int amv[] = {0, 1, 6, 2, 3, 4, 5};
-    ComboI("Anti-aliasing", &g_cfg.aaMode, am, amv, 7,
+    static const char* am[] = {"Off", "FXAA (the game's)", "FXAA Ultra", "SMAA Low", "SMAA Medium", "SMAA High", "SMAA Ultra", "Temporal SMAA", "TAA"};
+    static const int amv[] = {0, 1, 6, 2, 3, 4, 5, 7, 8};
+    ComboI("Anti-aliasing", &g_cfg.aaMode, am, amv, 9,
            "Smooths jagged edges where the game does it, before the HUD, so text and icons stay sharp. SMAA follows the "
            "shape of each edge and keeps textures crisp. FXAA Ultra (the default) catches more faint and long edges than FXAA, "
-           "then sharpens everything but the edges, so textures stay crisp. Applies at once.");
+           "then sharpens everything but the edges, so textures stay crisp. Temporal SMAA adds a second sample per pixel from the "
+           "frame before (the camera moves a quarter pixel each frame), which calms shimmering on thin and shiny detail. TAA blends "
+           "many frames, each seen from a slightly different spot: the most stable picture, a little softer; characters keep "
+           "their detail. Applies at once.");
+    if (g_cfg.aaMode == 8)
+        SliderF("TAA sharpness", &g_cfg.taaSharp, 0.f, 1.f, "%.2f", "How much TAA's picture is sharpened (contrast-adaptive, so edges do not ring). 0 shows TAA as it blends.");
     ImGui::TextDisabled("For supersampling on top, raise Render scale on the Display tab (140%% is about 2x, 200%% is 4x).");
     ImGui::SeparatorText("Quality");
     static const char* pn[] = {"Very Low", "Low", "Medium", "High", "Amazing", "Custom"};

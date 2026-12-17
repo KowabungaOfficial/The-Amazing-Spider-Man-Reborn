@@ -25,7 +25,8 @@ Design notes
       by object flag 0x02000000 (menus and HUD have it), and by flag 0x40,
       which only the world camera has: after a visit to the main menu the
       world camera object (it is kept) carries 0x02000000 too (C70000C1)
-    - anti-aliasing (1.10, postfx.cpp; TAA and its camera jitter are gone):
+    - anti-aliasing (1.10, postfx.cpp; 1.09's TAA and its Game.exe jitter are
+      replaced, see Temporal SMAA and TAA below):
       the game has an FXAA pass (PostFXFXAA.hlsl, three versions in Game.exe,
       shader objects 0xa89a84/88/8c, drawn by 0x644810, which 0x54bbb9 calls
       when bit 0x40000 of the render view's effect flags is set), after its other effects
@@ -54,6 +55,99 @@ Design notes
       texture detail (Laplacian variance) 103 against 112 with no
       anti-aliasing, 100 with FXAA and 59 without the sharpening. F9
       (dbgTaaKeys) cycles the choices; Shift+F8 captures the frame
+    - Temporal SMAA and TAA (1.10, postfx.cpp, shaders.cpp): both run at the
+      AA point above, on frames whose world draws were offset. The offset is
+      put on at the Direct3D level (TsJitter in the three draw hooks): a draw
+      whose vertex c0..c3 hold a perspective projection with near 0.03-1 and
+      far 150-1e5 (the world camera, 0.1/800; never the shadow atlas) gets
+      c0 += jx*c3, c1 += jy*c3, put back after the draw; the most drawn of
+      those matrices is the frame's camera (ShadersWorldCamera). The scene
+      depth is the game's own INTZ texture (the largest the game creates,
+      gfxprobe.cpp's CreateTexture hook). Reprojection: R = Mprev * inverse
+      (Mcur) in double precision, the nearest depth of a 4-neighbour cross,
+      cut detection (forward vectors, 3 m jumps).
+      Temporal SMAA (aaMode 7): SMAA T2x offsets (+-0.25 px, subsample
+      indices 1/2 in the weight pass's c2), SMAA Ultra into the spare
+      target, then one MRT pass: the final picture, this frame's SMAA (CAS
+      0.4 off its edges) and an R32F copy of the depth. History: Catmull-Rom
+      (1 tap under 0.1 px of motion), clamped to a YCoCg 3x3 box plus the
+      jitter-aware 2x2 block; dropped where the depth moved (0.03) or where
+      the frame two frames back (same offset) disagrees with this one, which
+      catches characters the camera's motion doesn't move. Needs 3 MRTs.
+      TAA (aaMode 8): Halton(2,3) offsets, 8 in turn; this frame rebuilt
+      from its 3x3 neighbours with Gaussian weights exp(-2.29 d^2) of the
+      distance between each sample and the pixel centre (weighting only the
+      pixel's own sample was tried: floor detail 74 against 93, less steady);
+      history Catmull-Rom, variance-clipped in YCoCg (1.5 sigma still, 1.0 in
+      motion, 0.75 on characters), new frame weight 0.08 still to 0.2 in
+      motion, at least 0.5 on characters, 1 where the depth moved; luma
+      weighting; then CAS at TAA sharpness. Characters: every jittered
+      skinned draw is drawn a second time into an R5G6B5 mask (its own vertex
+      shader and constants, a pixel shader writing 1 in the matching
+      ps_2_0/ps_3_0 version, Z LESSEQUAL without writing, every state put
+      back; TaaMaskAfter); this and the previous frame's masks are read.
+      F12 (dbgTaaKeys) cycles the debug views (1: red = moved, green =
+      characters). Shader cache: every AA shader's bytecode goes to
+      ASMReborn\cache\<FNV-1a 64 of profile + source>.cso; Temporal SMAA's
+      resolve takes d3dcompiler_47 about 20 s (42 s at below-normal priority
+      while the game loaded), TAA's 0.4 s, so both are compiled on a thread
+      of their own the first time (CreateThread, below normal) and their
+      modes fall back to SMAA Ultra / FXAA Ultra until then
+    - saves (1.10, saves.cpp): GameLogic's SaveGameManager (event handler
+      0x10160d00: "Save" 0x63f3d76a -> 0x10160ad0, "Load" 0x139309a9 ->
+      0x10160c10, "SaveGameReset" 0xbc0c941a; event names are the engine's
+      hash, CRC-32 of the upper-cased name kept above 0x41a). The save
+      state 0x101bd780 fills a 0x10310-byte buffer ([state + 0x24], from
+      [0x104e2440]+0x18): +0 0x13, +4 0x10310, +0x0a the save time
+      (year word, month, day, weekday, hour, minute, second; local), +0x20
+      the progress (0x10495208, copied by 0x10160830), then writes it with
+      [0x104e2440]+0x60 under the name at 0x1047d62c ("asm_save.fpop"; the
+      file is the engine's 0x2034-byte header "RGMH" and this buffer). The
+      copies are taken after 0x101bd780 returns with a new buffer, and kept
+      as ASMReborn\saves\current / previous-1 / previous-2.asmrsave
+      ("ASMRSAVE", version, size, then the buffer), written on a thread of
+      their own; saves less than 2 minutes apart update the current copy,
+      the first of a session always moves the others down. Reading: the
+      main menu asks once (0x10402300, ecx = object, from 0x10403010; it
+      needs bytes 0x104e2314 != 0 and 0x104e22e7 == 0), the manager reads
+      the file, and 0x101bc820 gives the buffer ([0x104e2440]+0x1c, its
+      size in the caller's frame) to 0x101607b0 (buffer in eax) after
+      checking +0 and +4. A thunk there sees every read: the main menu's
+      own read becomes the current copy when it differs; for LOAD GAME the
+      copy is put into the buffer (only when +0 and +4 match) before
+      0x101607b0 uses it. The manager's state record (12 bytes at +0x10 or
+      [+0x10]+12*[+0x0f]: state, next state, sub-machine, value) must be
+      0xff / sub idle for a request to be taken.
+      The main menu (HUDMainMenu, factory 0x1040b1b0, vtable 0x1048386c,
+      events 0x1040dce0, destructor 0x1040b6d0): six rows {entity, action}
+      at +0x50 + 8 * row (CONTINUE 0x1040d390, NEW GAME 0x1040d490,
+      SETTINGS 0x1040d590, EXTRAS 0x1040d520, CHALLENGES 0x1040d690, QUIT
+      GAME 0x1040d6a0, called as thiscall from 0x1040c631); selected row
+      +0xd0, input cool-down +0xd4, active +0x162; +0x160 the game has a
+      save (CONTINUE is taken out with [0x104e2420]+0x74(row, 0, 0) and
+      stepped over), +0x163 CHALLENGES (row 4 hidden with
+      [0x104e23d8]+0x78(row, 0, alpha 0) by 0x1040dbb0, called from
+      0x1040c440). Text child +0xb0 (on / off animations +0xb4 / +0xb8),
+      bar child +0xbc (+0xc0 / +0xc4), mark +0xc8 and star +0xcc
+      ([0x104e23d8]+0x12c(row, 0, mark, star or mark)). The list state's
+      update is 0x1040c540; the words are set by 0x1040bf40 (from event
+      0x705598e1). Pages: the rows get other words and actions; hidden rows
+      alpha 0, titles and empty copies 0.45; the update hook steps over
+      rows that can't be chosen, handles back (input 0x3c) and keeps the
+      alphas; mouse event 0xa8 (data[0] the entity) is given -1 for those
+      rows. Text made at run time goes through [0x104e23d8]+0x19c (the
+      engine copies it; 0x138 takes only the game's own strings). The
+      YES / NO box is NEW GAME's (0x1040cdb1): {self Lookup(0x80000001),
+      title, text, yes 0x85181865, no 0xc94021db, 0, 1, 0} sent as
+      0x49b34b5 to [menu + 0x20]; the answer is event 0x5a923663 to the
+      menu, data[0] 0 for YES (Escape answers too). Coming back from
+      SETTINGS / EXTRAS / CHALLENGES (event 0xdf193fc3) the menu undoes the
+      screen by +0xd0 in its own row order (2 0x1040d8f0, 3 0x1040d9c0,
+      4 0x1040dac0), so +0xd0 is set to that for the call. After a copy is
+      read, CONTINUE's action runs from the update half a second later.
+      The read request runs on GameLogic's thread from the camera
+      manager's (0x101877d0) and the loading screen's (0x10150820) events.
+      dbgSaveProbe=1 logs it and keeps the copies in ASMReborn\saves-test
     - camera options (1.10, camera.cpp): camera parameter blocks (chunk
       0x1391 v6) are kept in the table at 0xae31a4 (buckets, count, entries
       {data, refs, id, next}; the loader 0x55aac0 stores the block after its
@@ -269,7 +363,9 @@ Design notes
       from button edges for those pads
     - debug options added in 1.06: dbgVirtualPad (keyboard-driven test pad:
       IJKL d-pad, N A, M B, Y X, H Y, U/O shoulders, T Start, G Back, 1-4 left
-      stick, 5/6 right stick left/right, Ctrl+O holds RB), dbgStallDump (logs where the game thread is when it stops polling
+      stick, 5/6 right stick left/right, Ctrl+O holds RB; 1.10: Ctrl+6 keeps
+      the camera turning right at half speed, Ctrl+3 keeps walking forward,
+      each until pressed again), dbgStallDump (logs where the game thread is when it stops polling
       the pad for 6 s), dbgShaderDump (ASMReborn\shaders.txt with every
       shader's constant table and shaders\*.bin; deleted at start when off),
       dbgLoadProbe, dbgFxKeys (F10 lighting parts off, F11 shadow bias scale and

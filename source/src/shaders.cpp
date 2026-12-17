@@ -1231,6 +1231,113 @@ static bool IsOverlayDraw() {
     for (auto& p : g_ovDbgSet) if (p.first == ps && p.second == s_curVsInfo.hash) return true;
     return false;
 }
+// Temporal SMAA's sub-pixel offset (postfx.cpp): every draw with a world camera (a perspective view near 0.1,
+// far 800: the game's world and cutscene cameras; not the HUD's or the menus', not the shadow maps') is moved by a
+// fraction of a pixel through its view-projection rows (clip x and y plus that much of clip w). The cameras drawn
+// with are counted, so the resolve gets the frame's main camera (the most drawn) without the offset.
+struct TsCam { float m[16]; int n; };
+static TsCam s_tsCams[4]; static int s_tsCamN = 0;
+bool ShadersWorldCamera(float* vp) {
+    int best = -1;
+    for (int i = 0; i < s_tsCamN; ++i) if (best < 0 || s_tsCams[i].n > s_tsCams[best].n) best = i;
+    if (best >= 0) memcpy(vp, s_tsCams[best].m, 64);
+    s_tsCamN = 0;
+    return best >= 0;
+}
+struct TsJitter {
+    IDirect3DDevice9* d; bool set = false;
+    explicit TsJitter(IDirect3DDevice9* dev) : d(dev) {
+        if ((g_cfg.aaMode != 7 && g_cfg.aaMode != 8) || s_dsAtlas) return;
+        float zn, zf, jx, jy;
+        if (!ViewNearFar(&zn, &zf) || zn < 0.03f || zn > 1.f || zf < 150.f || zf > 1e5f) return;
+        int i = 0;
+        while (i < s_tsCamN && memcmp(s_tsCams[i].m, s_vsC[0], 64)) ++i;
+        if (i < s_tsCamN) ++s_tsCams[i].n;
+        else if (s_tsCamN < 4) { memcpy(s_tsCams[s_tsCamN].m, s_vsC[0], 64); s_tsCams[s_tsCamN++].n = 1; }
+        if (!AaJitter(&jx, &jy)) return;
+        float r[8];
+        for (int k = 0; k < 4; ++k) { r[k] = s_vsC[0][k] + jx * s_vsC[3][k]; r[4 + k] = s_vsC[1][k] + jy * s_vsC[3][k]; }
+        o_SetVSF(d, 0, r, 2); set = true;
+    }
+    ~TsJitter() { if (set) o_SetVSF(d, 0, s_vsC[0], 2); }
+};
+// TAA's character mask (postfx.cpp): each draw with bones (a character) that the offset moved is drawn a second
+// time into the mask, the same way (its own vertex shader and constants, so the same place and depth), with a pixel
+// shader that writes 1, depth test "less or equal" against what the first drawing left and no depth write. Every
+// state changed for it is put back.
+IDirect3DSurface9* AaTaaMask(IDirect3DDevice9* dev, bool ps3, IDirect3DPixelShader9** ps);
+extern bool g_taaMaskClear;
+static std::unordered_map<void*, bool> s_vsIs3;
+template <class F> static void TaaMaskAfter(IDirect3DDevice9* d, bool jittered, F draw) {
+    if (!jittered || g_cfg.aaMode != 8 || !(s_curVsInfo.tags & kSkinned)) return;
+    IDirect3DVertexShader9* vs = nullptr;
+    d->GetVertexShader(&vs);
+    if (!vs) return;
+    bool ps3 = true;
+    auto it = s_vsIs3.find(vs);
+    if (it != s_vsIs3.end()) ps3 = it->second;
+    else {
+        UINT n = 0;
+        if (SUCCEEDED(vs->GetFunction(nullptr, &n)) && n >= 4) {
+            std::vector<DWORD> f(n / 4 + 1);
+            if (SUCCEEDED(vs->GetFunction(f.data(), &n))) ps3 = (f[0] & 0xFFFF) >= 0x0300;
+        }
+        s_vsIs3[vs] = ps3;
+    }
+    vs->Release();
+    IDirect3DPixelShader9* mps = nullptr;
+    IDirect3DSurface9* mask = AaTaaMask(d, ps3, &mps);
+    if (!mask) return;
+    bool clear = g_taaMaskClear;
+    IDirect3DSurface9* ds = nullptr;
+    d->GetDepthStencilSurface(&ds);
+    D3DSURFACE_DESC dd = {}, md = {};
+    bool ok = ds && SUCCEEDED(ds->GetDesc(&dd)) && SUCCEEDED(mask->GetDesc(&md)) && dd.Width == md.Width && dd.Height == md.Height;
+    if (ds) ds->Release();
+    g_modDraw = true;
+    IDirect3DSurface9* rt[4] = {};
+    for (DWORD i = 0; i < 4; ++i) d->GetRenderTarget(i, &rt[i]);
+    D3DVIEWPORT9 vp; d->GetViewport(&vp);
+    RECT sr; d->GetScissorRect(&sr);
+    IDirect3DPixelShader9* ps = nullptr; d->GetPixelShader(&ps);
+    static const D3DRENDERSTATETYPE kRs[] = {D3DRS_COLORWRITEENABLE, D3DRS_ALPHABLENDENABLE, D3DRS_SEPARATEALPHABLENDENABLE, D3DRS_ZENABLE,
+                                             D3DRS_ZWRITEENABLE, D3DRS_ZFUNC, D3DRS_STENCILENABLE, D3DRS_SRGBWRITEENABLE, D3DRS_FOGENABLE,
+                                             D3DRS_SCISSORTESTENABLE};
+    DWORD old[sizeof(kRs) / sizeof(kRs[0])];
+    for (size_t i = 0; i < sizeof(kRs) / sizeof(kRs[0]); ++i) d->GetRenderState(kRs[i], &old[i]);
+    d->SetRenderTarget(0, mask);
+    for (DWORD i = 1; i < 4; ++i) d->SetRenderTarget(i, nullptr);
+    if (clear) {                                   // the frame's first: the mask starts empty
+        D3DVIEWPORT9 full = {0, 0, md.Width, md.Height, 0.f, 1.f};
+        d->SetViewport(&full);
+        d->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
+        d->SetRenderState(D3DRS_COLORWRITEENABLE, 0xF);
+        d->Clear(0, nullptr, D3DCLEAR_TARGET, 0, 1.f, 0);
+        d->SetRenderState(D3DRS_SCISSORTESTENABLE, old[9]);
+    }
+    if (ok) {
+        d->SetViewport(&vp);
+        d->SetScissorRect(&sr);
+        d->SetPixelShader(mps);
+        d->SetRenderState(D3DRS_COLORWRITEENABLE, 0xF);
+        d->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
+        d->SetRenderState(D3DRS_SEPARATEALPHABLENDENABLE, FALSE);
+        d->SetRenderState(D3DRS_ZENABLE, TRUE);
+        d->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
+        d->SetRenderState(D3DRS_ZFUNC, D3DCMP_LESSEQUAL);
+        d->SetRenderState(D3DRS_STENCILENABLE, FALSE);
+        d->SetRenderState(D3DRS_SRGBWRITEENABLE, FALSE);
+        d->SetRenderState(D3DRS_FOGENABLE, FALSE);
+        draw();
+    }
+    for (DWORD i = 0; i < 4; ++i) { d->SetRenderTarget(i, rt[i]); if (rt[i]) rt[i]->Release(); }
+    d->SetViewport(&vp);
+    d->SetScissorRect(&sr);
+    d->SetPixelShader(ps);
+    if (ps) ps->Release();
+    for (size_t i = 0; i < sizeof(kRs) / sizeof(kRs[0]); ++i) d->SetRenderState(kRs[i], old[i]);
+    g_modDraw = false;
+}
 struct ScreenOverlay {
     IDirect3DDevice9* d; bool set = false, skip = false;
     explicit ScreenOverlay(IDirect3DDevice9* dev) : d(dev) {
@@ -1304,9 +1411,9 @@ static bool GameAaDraw(IDirect3DDevice9* d) {
     if (!g_aaDone && ViewNearFar(&zn, &zf) && zn < 0.05f && zf < 1000.f) PostFxAaBeforeUi(d);
     return false;
 }
-static HRESULT WINAPI Hk_DrawP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, UINT b) { if (g_modDraw) return o_DrawP(d, t, a, b); if (GameAaDraw(d)) return D3D_OK; s_dv = {1, a, PrimVerts(t, b), nullptr, 0}; NoteDraw(); BiasForDraw(d); ShadowLogDraw(); LightLogDraw(d); FlareLogDraw(d); if (FlareSkip()) return D3D_OK; ShadowJit j(d); EdgeGuard eg(d); LabLight ll(d); ScreenOverlay so(d); HudEdges he(d); BokehOff g(d); FxTest x(d); if (x.skip || so.skip) return D3D_OK; HRESULT hr = o_DrawP(d, t, a, b); LightDumpAfter(d, [&] { o_DrawP(d, t, a, b); }); return hr; }
-static HRESULT WINAPI Hk_DrawIP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, INT a, UINT b, UINT c, UINT e, UINT f) { if (g_modDraw) return o_DrawIP(d, t, a, b, c, e, f); if (GameAaDraw(d)) return D3D_OK; s_dv = {2, (UINT)(a + (INT)b), c, nullptr, 0}; NoteDraw(); BiasForDraw(d); ShadowLogDraw(); LightLogDraw(d); FlareLogDraw(d); if (FlareSkip()) return D3D_OK; ShadowJit j(d); EdgeGuard eg(d); LabLight ll(d); ScreenOverlay so(d); HudEdges he(d); BokehOff g(d); FxTest x(d); if (x.skip || so.skip) return D3D_OK; HRESULT hr = o_DrawIP(d, t, a, b, c, e, f); LightDumpAfter(d, [&] { o_DrawIP(d, t, a, b, c, e, f); }); return hr; }
-static HRESULT WINAPI Hk_DrawPUP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, const void* b, UINT c) { if (g_modDraw) return o_DrawPUP(d, t, a, b, c); if (GameAaDraw(d)) return D3D_OK; s_dv = {3, 0, PrimVerts(t, a), b, c}; NoteDraw(); BiasForDraw(d); ShadowLogDraw(); LightLogDraw(d); FlareLogDraw(d); if (FlareSkip()) return D3D_OK; ShadowJit j(d); EdgeGuard eg(d); LabLight ll(d); ScreenOverlay so(d); HudEdges he(d); BokehOff g(d); FxTest x(d); if (x.skip || so.skip) return D3D_OK; HRESULT hr = o_DrawPUP(d, t, a, b, c); LightDumpAfter(d, [&] { o_DrawPUP(d, t, a, b, c); }); return hr; }
+static HRESULT WINAPI Hk_DrawP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, UINT b) { if (g_modDraw) return o_DrawP(d, t, a, b); if (GameAaDraw(d)) return D3D_OK; s_dv = {1, a, PrimVerts(t, b), nullptr, 0}; NoteDraw(); BiasForDraw(d); ShadowLogDraw(); LightLogDraw(d); FlareLogDraw(d); if (FlareSkip()) return D3D_OK; ShadowJit j(d); EdgeGuard eg(d); LabLight ll(d); TsJitter tj(d); ScreenOverlay so(d); HudEdges he(d); BokehOff g(d); FxTest x(d); if (x.skip || so.skip) return D3D_OK; HRESULT hr = o_DrawP(d, t, a, b); LightDumpAfter(d, [&] { o_DrawP(d, t, a, b); }); TaaMaskAfter(d, tj.set, [&] { o_DrawP(d, t, a, b); }); return hr; }
+static HRESULT WINAPI Hk_DrawIP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, INT a, UINT b, UINT c, UINT e, UINT f) { if (g_modDraw) return o_DrawIP(d, t, a, b, c, e, f); if (GameAaDraw(d)) return D3D_OK; s_dv = {2, (UINT)(a + (INT)b), c, nullptr, 0}; NoteDraw(); BiasForDraw(d); ShadowLogDraw(); LightLogDraw(d); FlareLogDraw(d); if (FlareSkip()) return D3D_OK; ShadowJit j(d); EdgeGuard eg(d); LabLight ll(d); TsJitter tj(d); ScreenOverlay so(d); HudEdges he(d); BokehOff g(d); FxTest x(d); if (x.skip || so.skip) return D3D_OK; HRESULT hr = o_DrawIP(d, t, a, b, c, e, f); LightDumpAfter(d, [&] { o_DrawIP(d, t, a, b, c, e, f); }); TaaMaskAfter(d, tj.set, [&] { o_DrawIP(d, t, a, b, c, e, f); }); return hr; }
+static HRESULT WINAPI Hk_DrawPUP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, const void* b, UINT c) { if (g_modDraw) return o_DrawPUP(d, t, a, b, c); if (GameAaDraw(d)) return D3D_OK; s_dv = {3, 0, PrimVerts(t, a), b, c}; NoteDraw(); BiasForDraw(d); ShadowLogDraw(); LightLogDraw(d); FlareLogDraw(d); if (FlareSkip()) return D3D_OK; ShadowJit j(d); EdgeGuard eg(d); LabLight ll(d); TsJitter tj(d); ScreenOverlay so(d); HudEdges he(d); BokehOff g(d); FxTest x(d); if (x.skip || so.skip) return D3D_OK; HRESULT hr = o_DrawPUP(d, t, a, b, c); LightDumpAfter(d, [&] { o_DrawPUP(d, t, a, b, c); }); TaaMaskAfter(d, tj.set, [&] { o_DrawPUP(d, t, a, b, c); }); return hr; }
 static DWORD ScaleBias(DWORD v, bool slope, bool skinned);
 static bool s_biasSkinned = false;          // the slope bias last sent was the characters' amount
 static HRESULT WINAPI Hk_SetRS(IDirect3DDevice9* d, D3DRENDERSTATETYPE s, DWORD v) {

@@ -12,13 +12,13 @@ game's languages.
 
 NEW IN 1.10
 -----------
-- Anti-aliasing: SMAA in place of TAA (VIDEO tab: ANTI-ALIASING, and the F1
-  menu, Graphics). TAA is gone, with its sharpness and strength rows, the
-  shadow smoothing that only worked with it and its camera jitter. Choices:
-  OFF, FXAA, FXAA ULTRA (the new default, below), SMAA LOW, SMAA MEDIUM,
-  SMAA HIGH, SMAA ULTRA, and SMAA ULTRA with supersampling: SMAA + SSAA 2X
-  (render scale 140%) and SMAA + SSAA 4X (render scale 200%; the
-  supersampling ones need a restart, the others apply at once). SMAA
+- Anti-aliasing, rebuilt (VIDEO tab: ANTI-ALIASING, and the F1 menu,
+  Graphics). Choices: OFF, FXAA, FXAA ULTRA (the new default, below), SMAA
+  LOW, SMAA MEDIUM, SMAA HIGH, SMAA ULTRA, TEMPORAL SMAA and TAA (both
+  below), and SMAA ULTRA with supersampling: SMAA + SSAA 2X (render scale
+  140%) and SMAA + SSAA 4X (render scale 200%; the supersampling ones need
+  a restart, the others apply at once). 1.09's TAA, its strength row and
+  the shadow smoothing that only worked with it are replaced. SMAA
   (Subpixel Morphological Anti-Aliasing, by Jorge Jimenez and others; its
   reference shaders, MIT license) finds each edge and blends along its
   shape, so the stair-steps go while textures keep their detail: no blur, no
@@ -43,6 +43,67 @@ NEW IN 1.10
   the long window and door edges that keep their steps with FXAA are smooth,
   close to SMAA Ultra, and texture detail is as crisp as with FXAA. Settings
   from an earlier version get FXAA ULTRA.
+- TEMPORAL SMAA (VIDEO tab: ANTI-ALIASING, and the F1 menu, Graphics): SMAA
+  Ultra on two pictures, each drawn half a pixel apart (the world's draws
+  are shifted at the Direct3D level; Game.exe is not changed), and each
+  pixel blended with the one before it where that is still the same thing
+  (SMAA T2x). Edges get twice the samples of SMAA Ultra, so long, thin and
+  nearly flat edges (window frames, the dashed lines on the floor) are
+  smoother than with SMAA Ultra, and textures are sharpened back after the
+  blend. The frame before is found from the scene's depth and the camera's
+  motion, and is left out where something moved: Spider-Man and anyone
+  else on the move keep their detail and leave no trail. Measured at
+  7680x4320 in the Oscorp corridor: the floor's fine detail measured 119
+  (SMAA Ultra 112, no anti-aliasing 111), and it costs about 2.5 ms a frame
+  more than SMAA Ultra.
+- TAA, rebuilt, with TAA SHARPNESS back (VIDEO tab: ANTI-ALIASING and TAA
+  SHARPNESS, 0 to 100%, and the F1 menu, Graphics). The world's draws are
+  moved through eight sub-pixel places in turn (at the Direct3D level, like
+  Temporal SMAA: Game.exe is not changed), and each frame is blended into a
+  history that follows the scene's depth and the camera's motion. Each
+  pixel is rebuilt from its neighbours weighted by how near their samples
+  were to its middle, so the offsets add detail instead of wobble; the
+  history is read with a sharp (Catmull-Rom) filter and kept within the
+  colours around each pixel; uncovered places start fresh; characters
+  (everything drawn with bones) are marked each frame and take half of
+  each new frame, so they keep their detail and leave no trail, which
+  1.09's TAA smeared. TAA SHARPNESS (default 50%) sharpens the picture
+  after TAA (contrast-adaptive sharpening). Measured at 7680x4320 at the
+  start of the Oscorp corridor, standing still: the floor's fine detail
+  measured 93 (no anti-aliasing: 111; 1.09's TAA: 22) and the picture
+  stays still (it moved by 0.03 pixel or less from frame to frame); it
+  costs about 2.7 ms a frame more than no anti-aliasing, like Temporal
+  SMAA. Settings from 1.09 with TAA on get TAA.
+- Temporal SMAA's shader takes Windows' shader compiler about 20 seconds
+  (TAA's well under one): the first time, it is made in the background
+  while the game runs (Temporal SMAA shows SMAA Ultra until it is ready)
+  and kept in ASMReborn\cache, so after that it is there at once. Every
+  anti-aliasing shader is kept there the same way.
+- LOAD GAME and copies of the autosave. The main menu now reads CONTINUE,
+  LOAD GAME, NEW GAME, SETTINGS, MISC, QUIT GAME; EXTRAS and CHALLENGES are
+  under MISC (with BACK, and the star for new extras on MISC and EXTRAS).
+  Each time the game saves (at checkpoints and when you QUIT TO MAIN
+  MENU), the mod keeps a copy of that save in ASMReborn\saves: the current
+  autosave and the two saves before it. LOAD GAME lists them under CURRENT
+  AUTOSAVE and PREVIOUS AUTOSAVES with the date and time each was saved
+  (in Windows' date and time format). Choosing one asks "Are you sure you
+  want to load the current autosave?" (or "the previous autosave"), in the
+  game's own YES / NO box, and YES plays from it; it becomes the game's
+  save the next time the game saves, and the copies move down as usual.
+  So if something goes wrong in your game, you can go back to the save
+  before it, or the one before that. Saves made less than two minutes
+  apart count as one (the current copy is updated), so a checkpoint
+  followed by QUIT TO MAIN MENU doesn't push out an older copy; the first
+  save of each session always makes a new copy. The first time the game
+  starts with this version, its save becomes the current copy. Everything
+  is in the game's own menus, in its six languages, with keys, controller
+  or mouse. LOAD GAME loads over the game's own save, so it needs that
+  save to be there: if it is gone, start NEW GAME, and once the game has
+  saved, LOAD GAME can bring a copy back. Tested: the current copy and both
+  previous copies loaded from the main menu and played from there, twice
+  in one session; after QUIT TO MAIN MENU the copies had moved down as
+  described; SETTINGS, EXTRAS, CHALLENGES and NEW GAME open and come back
+  as before.
 - Camera auto-centering (VIDEO tab: CAMERA AUTO-CENTER, and the F1 menu,
   Performance & FOV): on foot the camera turns back behind Spider-Man as
   he runs. SLOW (the new default) turns it at half the game's speed, so it
@@ -274,9 +335,11 @@ starts normally:
     32-bit game can use 4 GB of memory (fewer random crashes). The original
     is kept as Game.exe.4gb-backup, and the game restarts once into the
     patched copy. (ASMReborn\4GB-Patch.exe still does the same by hand.)
-  - the Settings menu tabs: the new tabs' data goes into Data\Common.pkz.
-    Only its first 0.5 MB changes; those original bytes are kept in
-    ASMReborn\backup.
+  - the Settings menu tabs and the main menu's new words (LOAD GAME,
+    MISC): their data goes into Data\Common.pkz. Only its first 0.5 MB
+    changes; those original bytes are kept in ASMReborn\backup. With this
+    turned off, the main menu stays the game's own (the autosave copies
+    are still kept).
 Both can be turned off in the mod's menu (Fixes tab).
 
 UNINSTALL
@@ -362,8 +425,8 @@ The game's own Settings menu
                 VSync, frame rate, field of view, cutscene FOV lock,
                 camera auto-center, auto-center in fights, zoom in when
                 standing, lip sync, anti-aliasing (off, FXAA, FXAA ultra,
-                SMAA low to ultra, SMAA with 2x or 4x supersampling),
-                motion blur,
+                SMAA low to ultra, temporal SMAA, TAA, SMAA with 2x or 4x
+                supersampling), TAA sharpness, motion blur,
                 depth of field, bloom, vignette, chromatic aberration
       GRAPHICS  quality preset, texture filtering, shadow quality, shadow
                 resolution, character shadows, ambient occlusion, light
@@ -421,7 +484,8 @@ Graphics
 
 Anti-aliasing
   - FXAA Ultra (default), SMAA (Subpixel Morphological Anti-Aliasing) at
-    SMAA's four quality presets, low to ultra, or FXAA, or none. It is drawn
+    SMAA's four quality presets, low to ultra, Temporal SMAA, TAA (with TAA
+    sharpness), or FXAA, or none. It is drawn
     after the game's own effects and before the HUD, so text and icons stay
     sharp, and changing it applies at once
   - With supersampling on top: SMAA + SSAA 2X and 4X set the render scale
@@ -433,6 +497,20 @@ Anti-aliasing
     then contrast-adaptive sharpening (after AMD FidelityFX CAS, MIT
     license, in licenses\) everywhere but on and next to the edges it
     blended
+  - Temporal SMAA: SMAA Ultra with two sub-pixel offsets in turn and the
+    frame before blended in where it is still the same thing (SMAA T2x,
+    reprojected with the scene's depth), then sharpening off the edges
+  - TAA: eight sub-pixel offsets in turn (Halton 2,3), depth reprojection,
+    a colour box around each pixel, characters marked each frame, then TAA
+    sharpness (0 to 100%)
+  - Both shift the world's draws at the Direct3D level; Game.exe is not
+    changed. Their shaders are made once in the background and kept in
+    ASMReborn\cache
+
+Saves
+  - LOAD GAME in the main menu: the current autosave and the two saves
+    before it, with the date and time of each (copies kept in
+    ASMReborn\saves); EXTRAS and CHALLENGES are under MISC
 
 Post-processing (instant, with a before/after split view)
   - Looks: Clean, Vivid, Cinematic, Comic Book, Noir, Golden Hour, Night City
