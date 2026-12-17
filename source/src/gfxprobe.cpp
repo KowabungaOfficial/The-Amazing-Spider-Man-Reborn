@@ -1,5 +1,5 @@
-// The game's depth texture is found here for TAA (always). With [Debug] dbgGfxProbe=1, also a record of what the game creates on the graphics device, for finding the shadow
-// maps, the depth buffer and the full-screen passes (FXAA, HUD) that TAA, shadow and LOD changes hook into.
+// Textures the game creates are noted for the lens flare test (always). With [Debug] dbgGfxProbe=1, also a record of what the game creates on the graphics device, for
+// finding the shadow maps, the depth buffer and the full-screen passes (FXAA, HUD) that shadow and LOD changes hook into.
 //  - every distinct texture / render target / depth surface (size, format, usage) with the Game.exe address
 //    that asked for it, in ASMReborn.log;
 //  - every shader the game compiles at run time (it builds its HLSL with D3DCompiler_43): the source, entry
@@ -35,9 +35,6 @@ static HRESULT WINAPI Hk_CreateTexture(IDirect3DDevice9* d, UINT w, UINT h, UINT
         Note("texture", w, h, f, usage, pool, lv, __builtin_return_address(0));
     HRESULT hr = o_CreateTexture(d, w, h, lv, usage, f, pool, t, sh);
     if (SUCCEEDED(hr) && t && *t) { extern void FlareTextureCreated(void*); FlareTextureCreated(*t); }
-    // the scene's depth, which the game keeps in a readable INTZ texture: TAA reprojects with it
-    if (SUCCEEDED(hr) && t && *t && f == (D3DFORMAT)MAKEFOURCC('I', 'N', 'T', 'Z') && (usage & D3DUSAGE_DEPTHSTENCIL) && InGameCode(__builtin_return_address(0)))
-        TaaCaptureDepth(*t, w, h);
     return hr;
 }
 static HRESULT WINAPI Hk_CreateRT(IDirect3DDevice9* d, UINT w, UINT h, D3DFORMAT f, D3DMULTISAMPLE_TYPE ms, DWORD q, BOOL lock, IDirect3DSurface9** s, HANDLE* sh) {

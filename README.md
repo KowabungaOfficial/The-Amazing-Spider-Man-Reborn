@@ -1,6 +1,6 @@
 # The Amazing Spider-Man Reborn
 
-The Amazing Spider-Man (2012) on modern PCs. Now with 4K and ultrawide, 120 fps and beyond at the right game speed, a FOV slider up to 120, render scale, TAA, sharper shadows, lots of post-processing, two new tabs of video and graphics settings inside the game's own Settings menu, support for almost every controller, smooth cutscenes, and Vulkan through DXVK.
+The Amazing Spider-Man (2012) on modern PCs. Now with 4K and ultrawide, 120 fps and beyond at the right game speed, a FOV slider up to 120, render scale, SMAA anti-aliasing, camera options, sharper shadows, lots of post-processing, two new tabs of video and graphics settings inside the game's own Settings menu, support for almost every controller, smooth cutscenes, and Vulkan through DXVK.
 
 > [!WARNING]
 > Claude Opus 5.5 was used to do a lot of this work.
@@ -65,8 +65,8 @@ To uninstall, do the same as on Windows and clear the launch options.
 **On a Steam Deck**
 
 - **The mod's menu:** View + Menu (Back + Start) opens it, so no keyboard is needed.
-- **VIDEO tab:** Resolution 1280x800 and a frame rate of 60 (90 on a Steam Deck OLED). FXAA costs less than TAA, and a
-  Render Scale below 100% gives more frame rate. **GRAPHICS tab:** Shadow Resolution on Automatic rather than 8192.
+- **VIDEO tab:** Resolution 1280x800 and a frame rate of 60 (90 on a Steam Deck OLED). SMAA Low or FXAA costs less than
+  SMAA Ultra, and a Render Scale below 100% gives more frame rate. **GRAPHICS tab:** Shadow Resolution on Automatic rather than 8192.
 - The Deck's controls reach the game as an Xbox pad, so the prompts are Xbox buttons, which match the Deck's A, B, X
   and Y.
 
@@ -74,7 +74,7 @@ To uninstall, do the same as on Windows and clear the launch options.
 
 - **Vulkan (DXVK):** Proton already draws Direct3D 9 with its own DXVK, so the game runs on Vulkan either way: set to
   Vulkan it uses the mod's DXVK from `ASMReborn/dxvk`, set to DirectX 9 it uses Proton's.
-- **Anti-aliasing and post-processing** (FXAA, TAA and the looks) are compiled while the game runs, with the shader
+- **Anti-aliasing and post-processing** (SMAA, FXAA and the looks) are compiled while the game runs, with the shader
   compiler Proton provides. If the F1 menu says *Post-processing error: Shader compile failed*, install Microsoft's
   compiler into the game's Proton prefix with [Protontricks](https://github.com/Matoking/protontricks):
   ```
@@ -97,25 +97,29 @@ Features
 - **Frame rate:** the 60 fps cap is gone (30 to 500 fps, or your refresh rate). The engine is given the real frame
   time and its physics steps once per frame, so the game speed stays right; checked by recording the opening Oscorp
   sequence at 60 and 120 fps.
-- **Field of view:** 50 to 120 degrees, applied instantly. Cutscene FOV lock (on by default) keeps the game's own
-  framing in story cutscenes.
+- **Field of view:** 50 to 120 degrees, applied instantly, also after going back to the main menu. Cutscene FOV lock
+  (on by default) keeps the game's own framing in story cutscenes.
+- **Camera:** auto-centering (the camera turning back behind Spider-Man as he runs) Off, Slow (half the game's speed,
+  the default) or Normal; auto-centering in fights on or off; and Zoom in when standing off keeps the camera at the
+  walking and running distance when Spider-Man stands still.
 - **Render scale:** 50 to 200%.
 - **Smooth cutscenes and lip sync:** cutscenes took their timing from the soundtrack in uneven whole-millisecond steps
   and stood still for a frame now and then; they now move evenly. The sound engine reports what it has mixed, which
   reaches the speakers about 0.1 s later, so faces ran ahead of their voices: cutscenes are now held 100 ms behind
   the soundtrack, adjustable with the Lip sync setting.
-- **TAA:** smooths the jagged and shimmering edges FXAA leaves, follows moving characters without trails, with TAA
-  sharpness and TAA strength (Normal, Strong, Very strong) settings.
+- **Anti-aliasing:** SMAA (Low, Medium, High, Ultra; Ultra by default) or FXAA, drawn after the game's effects and
+  before the HUD, so edges lose their stair-steps while textures, text and icons stay sharp. SMAA Ultra can be paired
+  with 2x or 4x supersampling (render scale 140% or 200%). TAA is gone.
 - **Shadows:** shadow resolution up to 8192 for every light's own shadow (the shadow map is twice that each way, as each
   light has a quarter of it). Sharp character shadows: every shadowed light uses its whole part of the shadow map (the
-  game used a quarter or half of it for most lights), so shadows cast onto characters have 2 to 4 times the detail. Shadow smoothing: anti-aliased shadow edges with TAA. The shadow bias follows the resolution, so
+  game used a quarter or half of it for most lights), so shadows cast onto characters have 2 to 4 times the detail. The shadow bias follows the resolution, so
   faces and clothes don't shadow themselves (characters get the bias the game was tuned for, the level keeps its own), and walls still block the light behind them and at their foot. Lamps no longer leak a thin line
   of light past the edge of a door frame (the BIOLAB doors in Oscorp), and the BioDome lab's light no longer shines
   through the walls into the corridors around the lab (with the robot's shadow moving in it).
 - **Graphics options in the game's own menu:** every launcher option, the presets, and beyond: 16x texture filtering,
   sharper level of detail, a lens flare switch (the streak lines and star flares on lights). Depth of field off now
   really is off, and bloom, depth of field and heat haze switch instantly.
-- **Post-processing:** looks (Clean, Vivid, Cinematic, Comic Book, Noir, Golden Hour, Night City), FXAA,
+- **Post-processing:** looks (Clean, Vivid, Cinematic, Comic Book, Noir, Golden Hour, Night City),
   bloom, exposure, color controls, tone curves, vignette and chromatic aberration (each with an on/off switch), film
   grain, with a before/after split view.
 - **Controllers:** Xbox, DualShock 4, DualSense, Switch Pro and most other pads (layouts from SDL_GameControllerDB, and
@@ -134,8 +138,8 @@ Settings (main menu or pause menu), or F1 / Back + Start for the mod's own menu.
 
 | Tab | Options |
 | --- | --- |
-| VIDEO | Resolution, render scale, display mode, VSync, frame rate, field of view, cutscene FOV lock, lip sync, anti-aliasing (Off, FXAA, TAA), TAA sharpness, TAA strength, motion blur, depth of field, bloom, vignette, chromatic aberration |
-| GRAPHICS | Quality preset, texture filtering, shadow quality, shadow resolution, character shadows, shadow smoothing, ambient occlusion, light shafts, god rays, particles, level of detail, city life density, heat haze, halo glow, lens flare |
+| VIDEO | Resolution, aspect ratio, render scale, display mode, VSync, frame rate, field of view, cutscene FOV lock, camera auto-center (Off, Slow, Normal), auto-center in fights, zoom in when standing, lip sync, anti-aliasing (Off, FXAA, SMAA Low to Ultra, SMAA + SSAA 2x or 4x), motion blur, depth of field, bloom, vignette, chromatic aberration |
+| GRAPHICS | Quality preset, texture filtering, shadow quality, shadow resolution, character shadows, ambient occlusion, light shafts, god rays, particles, level of detail, city life density, heat haze, halo glow, lens flare, Web Rush overlay, HUD at screen edges |
 | F1 menu | All of the above, plus post-processing, controller settings and fixes |
 
 The tabs are in all six of the game's languages, and work with a controller, the keyboard and the mouse (point at a
@@ -161,9 +165,10 @@ Credits
 -------
 
 - [DXVK](https://github.com/doitsujin/dxvk) (zlib licence), [Dear ImGui](https://github.com/ocornut/imgui) (MIT),
-  [SDL2](https://www.libsdl.org/) (zlib licence) and [MinHook](https://github.com/TsudaKageyu/minhook)
-  (BSD 2-clause), and the controller layouts of [SDL_GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB)
-  (zlib licence). Their licences are in `ASMReborn/licenses`.
+  [SDL2](https://www.libsdl.org/) (zlib licence), [MinHook](https://github.com/TsudaKageyu/minhook)
+  (BSD 2-clause) and [SMAA](https://github.com/iryoku/smaa) (MIT), and the controller layouts of
+  [SDL_GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB) (zlib licence). Their licences are in
+  `ASMReborn/licenses`.
 - PCGamingWiki, for the list of the game's issues.
 
 The Amazing Spider-Man Reborn is released under the MIT licence. The Amazing Spider-Man is © Activision and Marvel.

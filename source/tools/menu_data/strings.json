@@ -162,14 +162,6 @@
   "ru": "СГЛАЖИВАНИЕ",
   "es": "ANTIALIASING"
  },
- "ASMR_TAA_SHARPNESS": {
-  "en": "TAA SHARPNESS",
-  "fr": "NETTETÉ DU TAA",
-  "de": "TAA-SCHÄRFE",
-  "it": "NITIDEZZA TAA",
-  "ru": "РЕЗКОСТЬ TAA",
-  "es": "NITIDEZ DEL TAA"
- },
  "ASMR_SHARPENING": {
   "en": "IMAGE SHARPENING",
   "fr": "NETTETÉ DE L'IMAGE",
@@ -429,9 +421,6 @@
  "ASMR_FXAA": {
   "en": "FXAA"
  },
- "ASMR_TAA": {
-  "en": "TAA"
- },
  "ASMR_NORMAL": {
   "en": "NORMAL",
   "fr": "NORMAL",
@@ -471,21 +460,6 @@
  },
  "ASMR_X_16": {
   "en": "16X"
- },
- "ASMR_P_0": {
-  "en": "0%"
- },
- "ASMR_P_10": {
-  "en": "10%"
- },
- "ASMR_P_20": {
-  "en": "20%"
- },
- "ASMR_P_30": {
-  "en": "30%"
- },
- "ASMR_P_40": {
-  "en": "40%"
  },
  "ASMR_P_50": {
   "en": "50%"
@@ -604,38 +578,6 @@
  },
  "ASMR_P_200": {
   "en": "200%"
- },
- "ASMR_SHADOW_SMOOTHING": {
-  "en": "SHADOW SMOOTHING",
-  "fr": "LISSAGE DES OMBRES",
-  "de": "SCHATTENGLÄTTUNG",
-  "it": "SMUSSATURA OMBRE",
-  "ru": "СГЛАЖИВАНИЕ ТЕНЕЙ",
-  "es": "SUAVIZADO DE SOMBRAS"
- },
- "ASMR_TAA_STRENGTH": {
-  "en": "TAA STRENGTH",
-  "fr": "INTENSITÉ DU TAA",
-  "de": "TAA-STÄRKE",
-  "it": "INTENSITÀ TAA",
-  "ru": "СИЛА TAA",
-  "es": "INTENSIDAD DEL TAA"
- },
- "ASMR_STRONG": {
-  "en": "STRONG",
-  "fr": "FORT",
-  "de": "STARK",
-  "it": "FORTE",
-  "ru": "СИЛЬНАЯ",
-  "es": "FUERTE"
- },
- "ASMR_VERY_STRONG": {
-  "en": "VERY STRONG",
-  "fr": "TRÈS FORT",
-  "de": "SEHR STARK",
-  "it": "MOLTO FORTE",
-  "ru": "ОЧЕНЬ СИЛЬНАЯ",
-  "es": "MUY FUERTE"
  },
  "ASMR_SHADOW_DETAIL": {
   "en": "CHARACTER SHADOWS",
@@ -790,5 +732,85 @@
   "it": "HUD AI BORDI DELLO SCHERMO",
   "ru": "HUD ПО КРАЯМ ЭКРАНА",
   "es": "HUD EN LOS BORDES"
+ },
+ "ASMR_SMAA_LOW": {
+  "en": "SMAA LOW",
+  "fr": "SMAA BAS",
+  "de": "SMAA NIEDRIG",
+  "it": "SMAA BASSO",
+  "ru": "SMAA НИЗКОЕ",
+  "es": "SMAA BAJO"
+ },
+ "ASMR_SMAA_MEDIUM": {
+  "en": "SMAA MEDIUM",
+  "fr": "SMAA MOYEN",
+  "de": "SMAA MITTEL",
+  "it": "SMAA MEDIO",
+  "ru": "SMAA СРЕДНЕЕ",
+  "es": "SMAA MEDIO"
+ },
+ "ASMR_SMAA_HIGH": {
+  "en": "SMAA HIGH",
+  "fr": "SMAA HAUT",
+  "de": "SMAA HOCH",
+  "it": "SMAA ALTO",
+  "ru": "SMAA ВЫСОКОЕ",
+  "es": "SMAA ALTO"
+ },
+ "ASMR_SMAA_ULTRA": {
+  "en": "SMAA ULTRA",
+  "fr": "SMAA ULTRA",
+  "de": "SMAA ULTRA",
+  "it": "SMAA ULTRA",
+  "ru": "SMAA УЛЬТРА",
+  "es": "SMAA ULTRA"
+ },
+ "ASMR_SMAA_SSAA_2X": {
+  "en": "SMAA + SSAA 2X",
+  "fr": "SMAA + SSAA 2X",
+  "de": "SMAA + SSAA 2X",
+  "it": "SMAA + SSAA 2X",
+  "ru": "SMAA + SSAA 2X",
+  "es": "SMAA + SSAA 2X"
+ },
+ "ASMR_SMAA_SSAA_4X": {
+  "en": "SMAA + SSAA 4X",
+  "fr": "SMAA + SSAA 4X",
+  "de": "SMAA + SSAA 4X",
+  "it": "SMAA + SSAA 4X",
+  "ru": "SMAA + SSAA 4X",
+  "es": "SMAA + SSAA 4X"
+ },
+ "ASMR_SLOW": {
+  "en": "SLOW",
+  "fr": "LENT",
+  "de": "LANGSAM",
+  "it": "LENTO",
+  "ru": "МЕДЛЕННО",
+  "es": "LENTO"
+ },
+ "ASMR_CAM_CENTER": {
+  "en": "CAMERA AUTO-CENTER",
+  "fr": "RECENTRAGE CAMÉRA",
+  "de": "KAMERA-ZENTRIERUNG",
+  "it": "CENTRATURA CAMERA",
+  "ru": "АВТОЦЕНТР КАМЕРЫ",
+  "es": "CENTRADO DE CÁMARA"
+ },
+ "ASMR_CAM_COMBAT": {
+  "en": "AUTO-CENTER IN FIGHTS",
+  "fr": "RECENTRAGE EN COMBAT",
+  "de": "ZENTRIERUNG IM KAMPF",
+  "it": "CENTRATURA NEGLI SCONTRI",
+  "ru": "АВТОЦЕНТР В БОЮ",
+  "es": "CENTRADO EN COMBATE"
+ },
+ "ASMR_CAM_STAND_ZOOM": {
+  "en": "ZOOM IN WHEN STANDING",
+  "fr": "ZOOM À L'ARRÊT",
+  "de": "ZOOM IM STAND",
+  "it": "ZOOM DA FERMO",
+  "ru": "ПРИБЛИЖЕНИЕ НА МЕСТЕ",
+  "es": "ZOOM AL ESTAR QUIETO"
  }
 }

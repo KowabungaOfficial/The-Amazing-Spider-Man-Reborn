@@ -36,7 +36,7 @@ static SetPSB_t o_SetPSB;
 
 struct CtabConst { std::string name; int set, reg, count; };
 struct ShaderInfo { uint32_t hash = 0, len = 0; uint32_t tags = 0; int dofBool = -1, bokehBool = -1, ssaoBool = -1; uint32_t shadowBools = 0, sunShadowBools = 0; };
-enum : uint32_t { kDofBlur = 1, kDofMix = 2, kShadowMask = 4, kAlphaRef79 = 8, kShadowParams69 = 16, kShadowOffsets = 32, kUsesC65 = 64, kBorderTol = 128, kScatterBox = 256, kParticleVS = 512, kLightPass = 1024, kSkinned = 2048 };
+enum : uint32_t { kDofBlur = 1, kDofMix = 2, kShadowMask = 4, kAlphaRef79 = 8, kShadowParams69 = 16, kShadowOffsets = 32, kUsesC65 = 64, kBorderTol = 128, kScatterBox = 256, kParticleVS = 512, kLightPass = 1024, kSkinned = 2048, kFxaaPass = 4096 };
 
 static CRITICAL_SECTION s_cs;
 static std::unordered_map<void*, ShaderInfo> s_ps;
@@ -95,6 +95,7 @@ static ShaderInfo Describe(const DWORD* code, bool ps) {
     s.hash = Fnv(code, s.len * 4);
     std::vector<CtabConst> k;
     ParseCtab(code, s.len, k);
+    bool pixSize = false, texS0 = false;
     for (auto& c : k) {
         if (c.name.find("DOF") != std::string::npos) s.tags |= kDofBlur;
         if (c.name == "bDepthOfField" && c.set == 0) { s.tags |= kDofMix; s.dofBool = c.reg; }
@@ -114,6 +115,14 @@ static ShaderInfo Describe(const DWORD* code, bool ps) {
         if (!ps && c.name == "kPTime") s.tags |= kParticleVS;
         if (!ps && c.name.find("Bones") != std::string::npos) s.tags |= kSkinned;   // characters (kf4Bones, kVS_Bones)
         if (ps && c.set == 2 && c.name.rfind("kf4LightShadow", 0) == 0) s.tags |= kLightPass;
+        if (ps && c.name == "fDPixelSizePS") pixSize = true;
+        if (ps && c.name == "Tex" && c.set == 3) texS0 = true;
+    }
+    // The game's FXAA pass (PostFXFXAA.hlsl, three versions): the only pixel shaders with just a texture "Tex" and
+    // the pixel size "fDPixelSizePS", and long. Its draw is where the game smooths edges, before the HUD.
+    if (pixSize && texS0 && k.size() == 2 && s.len > 800) {
+        s.tags |= kFxaaPass;
+        Log("Anti-aliasing: the game's FXAA shader %08x", s.hash);
     }
     if (g_cfg.dbgShaderDump) {
         static int dumped = 0;
@@ -185,18 +194,18 @@ static void NoteDraw() {
     if (it->second.bokehBool >= 0 && s_psB[it->second.bokehBool]) ++s_bokehOn;
     memcpy(s_focal, s_psC[136], 16); memcpy(s_zbuf, s_psC[137], 16);
 }
-// ------------------------------------------------------------------ shadow edge smoothing
+// ------------------------------------------------------------------ shadow lookups moved (debug)
 // Every shadow lookup (the lit materials' four hardware-filtered taps and the screen-space shadow passes) goes
-// through the shadow map sections' scale and offset (c65..c68). With TAA on, the offsets are moved by a different
-// sub-texel amount each frame (eight positions within a square shadowAAWidth texels wide), so the stair-steps of the
-// shadow map land on different pixels each frame and TAA averages them into a smooth edge. Only draws whose shader
-// reads the section offsets get the moved copy, for that draw only.
+// through the shadow map sections' scale and offset (c65..c68). The offsets can be moved by a different sub-texel
+// amount each frame (eight positions within a square some texels wide). This was the shadow smoothing that worked
+// with TAA; TAA is gone (1.10), so only the debug width (F2 with dbgFxKeys) moves them now. Only draws whose
+// shader reads the section offsets get the moved copy, for that draw only.
 static float s_jx = 0.f, s_jy = 0.f;       // this frame's offset in shadow-map texels
 static uint32_t s_jitFrame = 1;
 float g_shadowAAWidthDbg = -1.f;           // debug override of the width (F2), < 0: setting
 static float ShadowAAWidth() {
     if (g_shadowAAWidthDbg >= 0.f) return g_shadowAAWidthDbg;
-    return (g_cfg.shadowAA && g_cfg.taa && g_cfg.pfxEnabled) ? g_cfg.shadowAAWidth : 0.f;
+    return 0.f;
 }
 // The offsets: eight points of a rook pattern (no two share a row or a column), in pairs mirrored through the
 // centre, one pair after the other. Every two frames average to no offset at all, so on moving characters (where
@@ -349,7 +358,12 @@ static void ShadowLogFrame() {
 }
 typedef HRESULT (WINAPI* SetVSF_t)(IDirect3DDevice9*, UINT, const float*, UINT);
 static SetVSF_t o_SetVSF;
+// The mod's own passes in the middle of the game's frame (the anti-aliasing that replaces the game's FXAA draw):
+// while g_modDraw is set the hooks pass calls straight on and keep nothing, so what they know of the game's state
+// is still right once the pass has put the game's state back.
+volatile bool g_modDraw = false;
 static HRESULT WINAPI Hk_SetVSF(IDirect3DDevice9* d, UINT start, const float* f, UINT n) {
+    if (g_modDraw) return o_SetVSF(d, start, f, n);
     if (f) for (UINT i = 0; i < n && start + i < 256; ++i) memcpy(s_vsC[start + i], f + i * 4, 16);
     return o_SetVSF(d, start, f, n);
 }
@@ -372,11 +386,13 @@ static UINT BoxQuarter(DWORD x, DWORD y, DWORD w, DWORD h) {
     return q;
 }
 static HRESULT WINAPI Hk_SetDS(IDirect3DDevice9* d, IDirect3DSurface9* ds) {
+    if (g_modDraw) return o_SetDS(d, ds);
     s_dsAtlas = false;
     if (ds) { D3DSURFACE_DESC dd; if (SUCCEEDED(ds->GetDesc(&dd))) { int S = GameShadowSize(); s_dsAtlas = S > 0 && (int)dd.Width == S && (int)dd.Height == S; } }
     return o_SetDS(d, ds);
 }
 static HRESULT WINAPI Hk_SetVP(IDirect3DDevice9* d, const D3DVIEWPORT9* vp) {
+    if (g_modDraw) return o_SetVP(d, vp);
     if (s_shLog == 2 && vp && s_dsAtlas) { Log("  shadow viewport %lu %lu %lu x %lu", vp->X, vp->Y, vp->Width, vp->Height); s_ldVpNew = true; }
     float k = 1.f; HRESULT hr;
     UINT q = (vp && s_dsAtlas && ShadowFullBoxes()) ? BoxQuarter(vp->X, vp->Y, vp->Width, vp->Height) : 0;
@@ -389,6 +405,7 @@ static HRESULT WINAPI Hk_SetVP(IDirect3DDevice9* d, const D3DVIEWPORT9* vp) {
     return hr;
 }
 static HRESULT WINAPI Hk_Clear(IDirect3DDevice9* d, DWORD n, const D3DRECT* r, DWORD f, D3DCOLOR c, float z, DWORD st) {
+    if (g_modDraw) return o_Clear(d, n, r, f, c, z, st);
     if (s_vpBig && s_dsAtlas && n == 1 && r && (DWORD)r->x1 == s_vpOrig.X && (DWORD)r->y1 == s_vpOrig.Y &&
         (DWORD)(r->x2 - r->x1) == s_vpOrig.Width && (DWORD)(r->y2 - r->y1) == s_vpOrig.Height) {
         UINT q = (UINT)GameShadowSize() / 2;
@@ -398,6 +415,7 @@ static HRESULT WINAPI Hk_Clear(IDirect3DDevice9* d, DWORD n, const D3DRECT* r, D
     return o_Clear(d, n, r, f, c, z, st);
 }
 static HRESULT WINAPI Hk_SetSR(IDirect3DDevice9* d, const RECT* r) {
+    if (g_modDraw) return o_SetSR(d, r);
     if (r && s_dsAtlas && ShadowFullBoxes()) {
         UINT q = BoxQuarter(r->left, r->top, r->right - r->left, r->bottom - r->top);
         if (q) { RECT b = {r->left, r->top, r->left + (LONG)q, r->top + (LONG)q}; return o_SetSR(d, &b); }
@@ -428,6 +446,7 @@ static void FxKeys() {
         c4 = k4;
         return;
     }
+    if (GetAsyncKeyState(VK_SHIFT) & 0x8000) return;   // Shift+F keys: camera debug (camera.cpp)
     static bool f10 = false, f11 = false;
     bool k10 = (GetAsyncKeyState(VK_F10) & 0x8000) != 0, k11 = (GetAsyncKeyState(VK_F11) & 0x8000) != 0;
     if (k10 && !f10) {
@@ -435,11 +454,6 @@ static void FxKeys() {
         s_fxTest = (s_fxTest + 1) % 5; Log("Debug lighting test: %s", n[s_fxTest]);
     }
     if (k11 && !f11) { s_biasStep = (s_biasStep + 1) % 8; Log("Debug shadow depth bias %s", kBiasName[s_biasStep]); }
-    extern bool g_taaNoReject;
-    static bool f6 = false;
-    bool k6 = (GetAsyncKeyState(VK_F6) & 0x8000) != 0;
-    if (k6 && !f6) { g_taaNoReject = !g_taaNoReject; Log("Debug TAA moving-object check %s", g_taaNoReject ? "off" : "on"); }
-    f6 = k6;
     static bool f7 = false;
     bool k7 = (GetAsyncKeyState(VK_F7) & 0x8000) != 0;
     if (k7 && !f7) { s_arefStep = (s_arefStep + 1) % 4; Log("Debug alpha cut-out at least %.2f", kArefMin[s_arefStep]); }
@@ -856,6 +870,7 @@ static HRESULT WINAPI Hk_CreateVS(IDirect3DDevice9* d, const DWORD* fn, IDirect3
     return hr;
 }
 static HRESULT WINAPI Hk_SetVS(IDirect3DDevice9* d, IDirect3DVertexShader9* vs) {
+    if (g_modDraw) return o_SetVS(d, vs);
     s_curVsInfo = ShaderInfo();
     if (vs) {
         EnterCriticalSection(&s_cs);
@@ -866,11 +881,13 @@ static HRESULT WINAPI Hk_SetVS(IDirect3DDevice9* d, IDirect3DVertexShader9* vs) 
     return o_SetVS(d, vs);
 }
 static HRESULT WINAPI Hk_SetTex(IDirect3DDevice9* d, DWORD stage, IDirect3DBaseTexture9* t) {
+    if (g_modDraw) return o_SetTex(d, stage, t);
     if (stage == 0) s_tex0 = t;
     if (stage < 4) s_texS[stage] = t;
     return o_SetTex(d, stage, t);
 }
 static HRESULT WINAPI Hk_SetPS(IDirect3DDevice9* d, IDirect3DPixelShader9* ps) {
+    if (g_modDraw) return o_SetPS(d, ps);
     s_curPs = ps;
     s_curMix = nullptr; s_curBokehReg = -1; s_curInfo = ShaderInfo();
     if (ps) {
@@ -883,6 +900,7 @@ static HRESULT WINAPI Hk_SetPS(IDirect3DDevice9* d, IDirect3DPixelShader9* ps) {
         LeaveCriticalSection(&s_cs);
     }
     NoteBind(ps);
+    if (s_curInfo.tags & kFxaaPass) { static int n = 0; if (n < 3) { ++n; Log("Anti-aliasing: the game binds its FXAA shader %08x", s_curInfo.hash); } }
     return o_SetPS(d, ps);
 }
 // Depth of field off: the final mix is drawn with bBokeh off, then the game's value is put back.
@@ -927,6 +945,7 @@ struct FxTest {
 };
 
 static HRESULT WINAPI Hk_SetPSF(IDirect3DDevice9* d, UINT start, const float* f, UINT n) {
+    if (g_modDraw) return o_SetPSF(d, start, f, n);
     if (f) for (UINT i = 0; i < n && start + i < 160; ++i) memcpy(s_psC[start + i], f + i * 4, 16);
     if (g_cfg.dbgFxKeys && f && start <= 79 && start + n > 79) {
         const float* a = f + (79 - start) * 4;
@@ -1272,12 +1291,26 @@ struct HudEdges {
     ~HudEdges() { if (set) o_SetVSF(d, 0, s_vsC[0], 1); }
 };
 static void BiasForDraw(IDirect3DDevice9* d);
-static HRESULT WINAPI Hk_DrawP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, UINT b) { s_dv = {1, a, PrimVerts(t, b), nullptr, 0}; NoteDraw(); BiasForDraw(d); ShadowLogDraw(); LightLogDraw(d); FlareLogDraw(d); if (FlareSkip()) return D3D_OK; ShadowJit j(d); EdgeGuard eg(d); LabLight ll(d); ScreenOverlay so(d); HudEdges he(d); BokehOff g(d); FxTest x(d); if (x.skip || so.skip) return D3D_OK; HRESULT hr = o_DrawP(d, t, a, b); LightDumpAfter(d, [&] { o_DrawP(d, t, a, b); }); return hr; }
-static HRESULT WINAPI Hk_DrawIP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, INT a, UINT b, UINT c, UINT e, UINT f) { s_dv = {2, (UINT)(a + (INT)b), c, nullptr, 0}; NoteDraw(); BiasForDraw(d); ShadowLogDraw(); LightLogDraw(d); FlareLogDraw(d); if (FlareSkip()) return D3D_OK; ShadowJit j(d); EdgeGuard eg(d); LabLight ll(d); ScreenOverlay so(d); HudEdges he(d); BokehOff g(d); FxTest x(d); if (x.skip || so.skip) return D3D_OK; HRESULT hr = o_DrawIP(d, t, a, b, c, e, f); LightDumpAfter(d, [&] { o_DrawIP(d, t, a, b, c, e, f); }); return hr; }
-static HRESULT WINAPI Hk_DrawPUP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, const void* b, UINT c) { s_dv = {3, 0, PrimVerts(t, a), b, c}; NoteDraw(); BiasForDraw(d); ShadowLogDraw(); LightLogDraw(d); FlareLogDraw(d); if (FlareSkip()) return D3D_OK; ShadowJit j(d); EdgeGuard eg(d); LabLight ll(d); ScreenOverlay so(d); HudEdges he(d); BokehOff g(d); FxTest x(d); if (x.skip || so.skip) return D3D_OK; HRESULT hr = o_DrawPUP(d, t, a, b, c); LightDumpAfter(d, [&] { o_DrawPUP(d, t, a, b, c); }); return hr; }
+// The game's FXAA draw: the anti-aliasing setting decides what is drawn there (PostFxGameAa).
+// Otherwise the first draw of a frame with a HUD or menu camera (a near plane under 0.05; the world's is 0.1) has the
+// picture smoothed before it (PostFxAaBeforeUi).
+static bool GameAaDraw(IDirect3DDevice9* d) {
+    if (s_curInfo.tags & kFxaaPass) {
+        static int n = 0;
+        if (n < 3) { ++n; Log("Anti-aliasing: the game's FXAA draw (shader %08x)", s_curInfo.hash); }
+        return PostFxGameAa(d);
+    }
+    float zn, zf;
+    if (!g_aaDone && ViewNearFar(&zn, &zf) && zn < 0.05f && zf < 1000.f) PostFxAaBeforeUi(d);
+    return false;
+}
+static HRESULT WINAPI Hk_DrawP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, UINT b) { if (g_modDraw) return o_DrawP(d, t, a, b); if (GameAaDraw(d)) return D3D_OK; s_dv = {1, a, PrimVerts(t, b), nullptr, 0}; NoteDraw(); BiasForDraw(d); ShadowLogDraw(); LightLogDraw(d); FlareLogDraw(d); if (FlareSkip()) return D3D_OK; ShadowJit j(d); EdgeGuard eg(d); LabLight ll(d); ScreenOverlay so(d); HudEdges he(d); BokehOff g(d); FxTest x(d); if (x.skip || so.skip) return D3D_OK; HRESULT hr = o_DrawP(d, t, a, b); LightDumpAfter(d, [&] { o_DrawP(d, t, a, b); }); return hr; }
+static HRESULT WINAPI Hk_DrawIP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, INT a, UINT b, UINT c, UINT e, UINT f) { if (g_modDraw) return o_DrawIP(d, t, a, b, c, e, f); if (GameAaDraw(d)) return D3D_OK; s_dv = {2, (UINT)(a + (INT)b), c, nullptr, 0}; NoteDraw(); BiasForDraw(d); ShadowLogDraw(); LightLogDraw(d); FlareLogDraw(d); if (FlareSkip()) return D3D_OK; ShadowJit j(d); EdgeGuard eg(d); LabLight ll(d); ScreenOverlay so(d); HudEdges he(d); BokehOff g(d); FxTest x(d); if (x.skip || so.skip) return D3D_OK; HRESULT hr = o_DrawIP(d, t, a, b, c, e, f); LightDumpAfter(d, [&] { o_DrawIP(d, t, a, b, c, e, f); }); return hr; }
+static HRESULT WINAPI Hk_DrawPUP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, const void* b, UINT c) { if (g_modDraw) return o_DrawPUP(d, t, a, b, c); if (GameAaDraw(d)) return D3D_OK; s_dv = {3, 0, PrimVerts(t, a), b, c}; NoteDraw(); BiasForDraw(d); ShadowLogDraw(); LightLogDraw(d); FlareLogDraw(d); if (FlareSkip()) return D3D_OK; ShadowJit j(d); EdgeGuard eg(d); LabLight ll(d); ScreenOverlay so(d); HudEdges he(d); BokehOff g(d); FxTest x(d); if (x.skip || so.skip) return D3D_OK; HRESULT hr = o_DrawPUP(d, t, a, b, c); LightDumpAfter(d, [&] { o_DrawPUP(d, t, a, b, c); }); return hr; }
 static DWORD ScaleBias(DWORD v, bool slope, bool skinned);
 static bool s_biasSkinned = false;          // the slope bias last sent was the characters' amount
 static HRESULT WINAPI Hk_SetRS(IDirect3DDevice9* d, D3DRENDERSTATETYPE s, DWORD v) {
+    if (g_modDraw) return o_SetRS(d, s, v);
     if (s == D3DRS_DEPTHBIAS) s_rawConst = v;
     else if (s == D3DRS_ALPHABLENDENABLE) s_rsBlend = v;
     else if (s == D3DRS_SRCBLEND) s_rsSrc = v;
@@ -1330,6 +1363,7 @@ static void BiasForDraw(IDirect3DDevice9* d) {
     o_SetRS(d, D3DRS_SLOPESCALEDEPTHBIAS, ScaleBias(s_rawSlope, true, sk));
 }
 static HRESULT WINAPI Hk_SetPSB(IDirect3DDevice9* d, UINT start, const BOOL* b, UINT n) {
+    if (g_modDraw) return o_SetPSB(d, start, b, n);
     if (b) for (UINT i = 0; i < n && start + i < 16; ++i) s_psB[start + i] = b[i];
     return o_SetPSB(d, start, b, n);
 }

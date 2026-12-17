@@ -29,22 +29,11 @@ static float s_fps = 0, s_ms = 0;
 static LRESULT CALLBACK AsmrWndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_MOUSEMOVE) s_lastMouseMsg = GetTickCount();
     if (m == WM_KEYDOWN && w == VK_F8 && g_cfg.dbgTaaKeys && !(l & 0x40000000) && !(GetKeyState(VK_CONTROL) & 0x8000)) PostFxCaptureStart((GetKeyState(VK_SHIFT) & 0x8000) != 0);
-    if (m == WM_KEYDOWN && w == VK_F12 && g_cfg.dbgTaaKeys && !(l & 0x40000000) && (GetKeyState(VK_CONTROL) & 0x8000)) {
-        g_cfg.taaSharp = g_cfg.taaSharp < 0.25f ? 0.5f : g_cfg.taaSharp < 0.75f ? 1.f : 0.f;   // debug: TAA sharpness 0 / 50 / 100%
-        char t[40]; snprintf(t, sizeof(t), "TAA sharpness %d%%", (int)lroundf(g_cfg.taaSharp * 100.f));
-        Log("Debug %s", t); MenuNote(t);
-    } else if (m == WM_KEYDOWN && w == VK_F12 && g_cfg.dbgTaaKeys && !(l & 0x40000000)) {
-        extern int g_taaStrengthDbg; static const char* n[] = {"setting", "normal", "strong", "very strong"};
-        g_taaStrengthDbg = (g_taaStrengthDbg + 2) % 4 - 1;
-        Log("Debug TAA strength: %s", n[g_taaStrengthDbg + 1]); MenuNote(n[g_taaStrengthDbg + 1]);
-    }
     if (m == WM_KEYDOWN && w == VK_F9 && g_cfg.dbgTaaKeys && !(l & 0x40000000) && !(GetKeyState(VK_CONTROL) & 0x8000)) {
-        static const char* names[7] = {"TAA test: new TAA", "TAA test: TAA of 1.04", "TAA test: TAA off", "TAA test: new TAA, no jitter",
-                                       "TAA test: frame pairing (big x offsets)", "TAA test: frame pairing (big y offsets)",
-                                       "TAA test: show where the moving-object check acts (red)"};
-        g_taaTest = (g_taaTest + 1) % 7;
-        MenuNote(names[g_taaTest]);
-        Log("%s", names[g_taaTest]);
+        static const char* names[6] = {"Anti-aliasing off", "FXAA (the game's)", "SMAA Low", "SMAA Medium", "SMAA High", "SMAA Ultra"};
+        g_cfg.aaMode = (g_cfg.aaMode + 1) % 6;      // debug: compare the anti-aliasing choices
+        MenuNote(names[g_cfg.aaMode]);
+        Log("Debug anti-aliasing: %s", names[g_cfg.aaMode]);
     }
     if (g_menuOpen && s_ready) {
         ImGui_ImplWin32_WndProcHandler(h, m, w, l);
@@ -316,9 +305,30 @@ static void TabPerformance() {
         ImGui::TreePop();
     }
     if (!g_patchFov) ImGui::TextColored(ImVec4(1, .5f, .3f, 1), "Camera code not found in this Game.exe - FOV cannot be changed.");
+
+    ImGui::SeparatorText("Camera");
+    static const char* cc[] = {"Off", "Slow (half speed)", "Game speed"};
+    static const int ccv[] = {0, 1, 2};
+    ComboI("Auto-center", &g_cfg.camCenter, cc, ccv, 3,
+           "On foot, the camera turns back behind Spider-Man as he runs. Slow takes twice as long as the original game. "
+           "Off leaves the camera where you point it.");
+    Check("Auto-center in fights", &g_cfg.camCombatCenter,
+          "In fights the camera turns to follow the action, at the game's own speed. Off leaves it where you point it.");
+    bool same = !g_cfg.camStandZoom;
+    if (ImGui::Checkbox("Same distance standing still", &same)) { g_cfg.camStandZoom = !same; Changed(); }
+    Tip("The game moves the camera in close when Spider-Man stands still and back out when he walks or runs. "
+        "On keeps it at the walking and running distance all the time.");
+    ImGui::TextDisabled("Camera options apply the next time the camera changes (a jump, a landing, a fight).");
 }
 
 static void TabGraphics() {
+    ImGui::SeparatorText("Anti-aliasing");
+    static const char* am[] = {"Off", "FXAA (the game's)", "SMAA Low", "SMAA Medium", "SMAA High", "SMAA Ultra"};
+    static const int amv[] = {0, 1, 2, 3, 4, 5};
+    ComboI("Anti-aliasing", &g_cfg.aaMode, am, amv, 6,
+           "Smooths jagged edges where the game does it, before the HUD, so text and icons stay sharp. SMAA follows the "
+           "shape of each edge and keeps textures crisp, where FXAA blurs a little; Ultra catches the most edges. Applies at once.");
+    ImGui::TextDisabled("For supersampling on top, raise Render scale on the Display tab (140%% is about 2x, 200%% is 4x).");
     ImGui::SeparatorText("Quality");
     static const char* pn[] = {"Very Low", "Low", "Medium", "High", "Amazing", "Custom"};
     static const int pv[] = {0, 1, 2, 3, 4, 5};
@@ -328,8 +338,6 @@ static void TabGraphics() {
     }
     RestartTag();
     int before = s_changed; s_changed = false;
-    static const char* aa[] = {"Off", "FXAA Low", "FXAA High"}; static const int aav[] = {0, 1, 3};
-    ComboI("Anti-aliasing", &g_cfg.aa, aa, aav, 3, "The game's own FXAA. Post-processing has a sharper FXAA of its own as well.");
     static const char* af[] = {"Off", "2x", "4x", "8x", "16x"}; static const int afv[] = {0, 2, 4, 8, 16};
     ComboI("Texture filtering", &g_cfg.aniso, af, afv, 5);
     static const char* sd[] = {"Low", "Medium", "High", "Very High"}; static const int sdv[] = {1, 2, 3, 4};
@@ -366,9 +374,6 @@ static void TabGraphics() {
           "Each shadowed light gets its whole quarter of the shadow map instead of a quarter or half of it: shadows cast onto characters (a collar on a coat, hair on a face) are 2 to 4 times as detailed. Applies at once.");
     Check("Four-tap shadow filter on characters", &g_cfg.shadowTapFix,
           "The game sends characters' shaders a shadow map size of 0, so three of their four shadow filter taps miss and the shadow shows hard steps. This fills it in (the shadow stays as dark as before). Applies at once.");
-    Check("Shadow smoothing (with TAA)", &g_cfg.shadowAA,
-          "Moves the shadow lookups a fraction of a shadow texel each frame so TAA blends the stair-steps of shadow edges into a smooth line. Needs TAA.");
-    SliderF("Shadow smoothing width", &g_cfg.shadowAAWidth, 0.5f, 3.f, "%.1f texels", "How far the lookups move. More is smoother and softer.");
     Check("Shadow bias follows resolution", &g_cfg.shadowBiasFix,
           "With shadow maps above 2048 the game's shadow bias shrinks, and faces and clothes start shadowing themselves: small hard-edged marks and thin streaks. This gives characters the bias the game was tuned for (the level keeps the game's own, so walls still block light at their foot). Applies at once.");
     Check("Keep the lab light in the lab", &g_cfg.lightLeakFix,
@@ -392,13 +397,6 @@ static void TabGraphics() {
 
 static void TabPostFx() {
     Check("Enable post-processing", &g_cfg.pfxEnabled);
-    ImGui::SeparatorText("Anti-aliasing");
-    Check("TAA (temporal anti-aliasing)", &g_cfg.taa, "Smooths jagged and shimmering edges by gathering detail over several frames. Works with or without the other effects; turn the game's FXAA off when using it.");
-    ImGui::BeginDisabled(!g_cfg.taa);
-    SliderF("TAA sharpness", &g_cfg.taaSharp, 0.f, 1.f, "%.2f", "Sharpening of the TAA picture (TAA softens it a little). Higher is crisper, with a little more shimmer.");
-    { static const char* ts[] = {"Normal", "Strong", "Very strong"}; static const int tsv[] = {0, 1, 2};
-      ComboI("TAA strength", &g_cfg.taaStrength, ts, tsv, 3, "How much of the past frames TAA keeps. Stronger calms the grain of hair and fences, still and while characters move, with a little more smearing of fast motion. Normal is 1.06's."); }
-    ImGui::EndDisabled();
     if (!g_pfxError.empty()) ImGui::TextColored(ImVec4(1, .5f, .3f, 1), "Post-processing error: %s", g_pfxError.c_str());
     ImGui::BeginDisabled(!g_cfg.pfxEnabled);
     static const char* pn[] = {"Off", "Clean", "Vivid", "Cinematic", "Comic Book", "Noir", "Golden Hour", "Night City", "Custom"};
@@ -411,7 +409,6 @@ static void TabPostFx() {
 
     int before = s_changed; s_changed = false;
     ImGui::SeparatorText("Detail");
-    Check("FXAA (mod)", &g_cfg.fxaa, "Smooths edges after the game. Use with the game's anti-aliasing off for a sharper result.");
     if (Check("Chromatic aberration", &g_cfg.chromaOn, "Color fringes toward the screen edges, like a cheap lens.") && g_cfg.chromaOn && g_cfg.chroma <= 0.f) g_cfg.chroma = 0.25f;
     ImGui::BeginDisabled(!g_cfg.chromaOn);
     SliderF("Aberration strength", &g_cfg.chroma, 0.f, 1.f);

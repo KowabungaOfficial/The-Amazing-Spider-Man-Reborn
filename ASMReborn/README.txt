@@ -12,6 +12,44 @@ game's languages.
 
 NEW IN 1.10
 -----------
+- Anti-aliasing: SMAA in place of TAA (VIDEO tab: ANTI-ALIASING, and the
+  F1 menu, Graphics). TAA is gone, with its sharpness and strength rows,
+  the shadow smoothing that only worked with it and its camera jitter.
+  Choices: OFF, FXAA, SMAA LOW, SMAA MEDIUM, SMAA HIGH, SMAA ULTRA (the
+  new default), and SMAA ULTRA with supersampling: SMAA + SSAA 2X (render
+  scale 140%) and SMAA + SSAA 4X (render scale 200%; the supersampling
+  ones need a restart, the others apply at once). SMAA (Subpixel
+  Morphological Anti-Aliasing, by Jorge Jimenez and others; its reference
+  shaders, MIT license) finds each edge and blends along its shape, so the
+  stair-steps go while textures keep their detail: no blur, no ghosting,
+  no shimmer from a moving camera. It runs where the game meant to smooth
+  edges: after the game's own effects and before the HUD, so text, icons
+  and menus are not touched. (The game has an FXAA pass for that place, but
+  in testing it never drew it; the mod's anti-aliasing goes there instead,
+  and FXAA is the mod's own.) Measured at 7680x4320 in the Oscorp corridor: the
+  door and window edges that show steps with anti-aliasing off are smooth
+  with SMAA Ultra, which also leaves fewer steps than FXAA.
+- Camera auto-centering (VIDEO tab: CAMERA AUTO-CENTER, and the F1 menu,
+  Performance & FOV): on foot the camera turns back behind Spider-Man as
+  he runs. SLOW (the new default) turns it at half the game's speed, so it
+  takes twice as long; NORMAL is the game's; OFF leaves the camera where
+  you point it. Measured: about 95 degrees a second in the game, about 45
+  with SLOW, none with OFF.
+- Auto-centering in fights (VIDEO tab: AUTO-CENTER IN FIGHTS; on by
+  default): in fights the camera keeps turning to follow the action at the
+  game's own speed, whatever CAMERA AUTO-CENTER is set to. OFF leaves it
+  where you point it in fights too.
+- Zoom in when standing (VIDEO tab: ZOOM IN WHEN STANDING; ON by default,
+  as in the game): the game moves the camera in close when Spider-Man
+  stops and back out when he walks or runs. OFF keeps it at the walking
+  and running distance all the time, so standing still looks the same as
+  moving. The camera options take effect the next time the camera changes
+  (a jump, a landing, a fight). They are camCenter, camCombatCenter and
+  camStandZoom in ASMReborn.ini.
+- Field of view after the main menu: after "Quit to main menu" and
+  Continue, the game's camera kept a flag the mod took for a menu camera,
+  so the field of view setting stopped applying until the game was
+  restarted. The world camera is now also known by a flag only it has.
 - HUD at the screen's edges on ultrawide (GRAPHICS tab: HUD AT SCREEN
   EDGES, and the F1 menu; on by default), as in Iron Brigade Reborn. On a
   screen wider than 16:9 the HUD's side pieces, such as the tutorial boxes,
@@ -306,14 +344,17 @@ Frame rate and camera
 
 The game's own Settings menu
   - Settings has two new tabs below CONTROLS, in the game's own style:
-      VIDEO     resolution, display mode, VSync, frame rate, field of view,
-                cutscene FOV lock, lip sync, anti-aliasing (off, FXAA,
-                TAA), TAA sharpness, TAA strength, motion blur, depth of
-                field, bloom, vignette, chromatic aberration
+      VIDEO     resolution, aspect ratio, render scale, display mode,
+                VSync, frame rate, field of view, cutscene FOV lock,
+                camera auto-center, auto-center in fights, zoom in when
+                standing, lip sync, anti-aliasing (off, FXAA, SMAA low to
+                ultra, SMAA with 2x or 4x supersampling), motion blur,
+                depth of field, bloom, vignette, chromatic aberration
       GRAPHICS  quality preset, texture filtering, shadow quality, shadow
-                resolution, character shadows, shadow smoothing, ambient
-                occlusion, light shafts, god rays, particles, level of
-                detail, city life density, heat haze, halo glow, lens flare
+                resolution, character shadows, ambient occlusion, light
+                shafts, god rays, particles, level of detail, city life
+                density, heat haze, halo glow, lens flare, Web Rush
+                overlay, HUD at screen edges
     Each tab shows six rows at a time and scrolls. They work like the game's
     own tabs with a controller, the keyboard and the mouse, in the main menu
     and the pause menu, in English, French, German, Italian, Spanish and
@@ -358,34 +399,24 @@ Graphics
   - Sharp character shadows: every shadowed light uses its whole quarter of
     the shadow map (the game used a quarter or half of it for most lights),
     and characters' shadow filter gets its four taps
-  - Shadow smoothing: anti-aliased shadow edges with TAA
   - Lens flare on/off
   - Level of detail: sharper textures in the distance (texture LOD bias,
     Vulkan)
   - Forced 16x texture filtering (Vulkan)
 
 Anti-aliasing
-  - TAA (temporal anti-aliasing): the camera is shifted by less than a pixel
-    each frame and the frames are combined, using the scene's depth and the
-    camera's motion to follow what moves, with a sharpness setting. Smooths
-    jagged and shimmering edges that FXAA leaves. Instant on and off.
-  - The game only tells the mod how the camera moves, not how characters
-    move. TAA now also keeps the depth of the frame before: where a surface
-    was not at that depth the frame before (a fist, a swinging leg), the
-    current frame counts for much more, so fast moves no longer smear. Still
-    surfaces are not affected (measured: no extra shimmer)
-  - TAA sharpness is the one sharpening setting (1.09 removed image
-    sharpening). It blends in a sharpened copy of the TAA picture (0% none,
-    100% all of it), as full sharpening on top of TAA brought the shimmer
-    back
-  - TAA strength: how much of the past frames is kept, still and on moving
-    characters. Normal is 1.06's; Strong (default) and Very strong calm the
-    grain of hair and fences at the cost of a little more smearing of fast
-    motion
+  - SMAA (Subpixel Morphological Anti-Aliasing) at SMAA's four quality
+    presets, low to ultra (default), or FXAA, or none. It is drawn after the
+    game's own effects and before the HUD, so text and icons stay sharp,
+    and changing it applies at once
+  - With supersampling on top: SMAA + SSAA 2X and 4X set the render scale
+    to 140% and 200% (Display); any render scale works with any choice
+  - SMAA's shaders and look-up tables are its reference ones
+    (https://github.com/iryoku/smaa, MIT license, in licenses\)
 
 Post-processing (instant, with a before/after split view)
   - Looks: Clean, Vivid, Cinematic, Comic Book, Noir, Golden Hour, Night City
-  - FXAA, soft bloom, exposure, brightness,
+  - Soft bloom, exposure, brightness,
     contrast, saturation, vibrance, gamma, temperature, tint, shadows,
     midtones, highlights, filmic tone curves, vignette, chromatic
     aberration, film grain, dithering
@@ -461,10 +492,10 @@ NOTES
                  game's own code and then smooths the step)
     depth of     nothing in Game.exe: one shader switch is turned off for the
     field        draw that puts the final picture together
-    field of     two 8-byte instructions, only while a custom FOV or TAA is
-    view, TAA    on, and for TAA 8 more bytes where the projection is
-                 built; with the default FOV and TAA off, Game.exe's code
-                 is never touched
+    field of     two 8-byte instructions, only while a custom FOV is on;
+    view         with the default FOV, Game.exe's code is never touched
+    camera       two numbers in each of three camera parameter blocks the
+    options      game loaded (no code)
     shadow       three numbers in two places, only when a shadow resolution
     resolution   is chosen, before the shadow map is made
     bloom, DOF,  one value in the renderer's settings (no code)
@@ -485,7 +516,7 @@ NOTES
   GameLogic.dll, VIDEO and GRAPHICS are pages shown on the GAME tab's
   panel: tab switching, the rows' text, selection, highlight, left/right,
   mouse and scrolling are extended for them.
-- Memory: at 4K with every setting at its highest, TAA and 8192 shadows the
+- Memory: at 4K with every setting at its highest and 8192 shadows the
   game uses about 2.4 GB (2.5 GB with 1.09's 16384 shadow map, which lives
   in video memory) of its address space in Oscorp (also at a render
   scale of 150%, measured at 2.45 GB; about 80 FPS there on the test PC). Without the 4GB
@@ -501,6 +532,11 @@ NOT YET DONE
   text is drawn before its box can stay in the middle while its box moves;
   HUD AT SCREEN EDGES off puts the whole HUD back in the middle.
 - Button prompts stay in the Xbox style with PlayStation and Nintendo pads.
+- Camera: AUTO-CENTER IN FIGHTS off was only tried outside fights (the same
+  setting turned off on foot stops the camera turning, as measured); in a
+  fight it was not tried. The camera options cover the on-foot cameras
+  (CameraGround, CameraGroundHunter) and the fight camera (CameraCombat);
+  web-swinging, wall-running and boss fights keep the game's own cameras.
 - Draw distance: checked again for 1.06. The renderer keeps the launcher's
   draw distance setting but none of the twelve places that read the
   renderer's quality settings looks at it. How far the city reaches is set
@@ -538,4 +574,5 @@ SDL2 (zlib license)          https://github.com/libsdl-org/SDL
 SDL_GameControllerDB (zlib)  https://github.com/mdqinc/SDL_GameControllerDB
 Dear ImGui (MIT license)     https://github.com/ocornut/imgui
 MinHook (BSD 2-clause)       https://github.com/TsudaKageyu/minhook
+SMAA (MIT license)           https://github.com/iryoku/smaa
 License texts are in the licenses folder.

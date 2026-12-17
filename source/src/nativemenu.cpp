@@ -80,7 +80,6 @@ struct Item {
 static void C(Choice& c, int v, const char* key) { c.v = v; snprintf(c.key, sizeof(c.key), "%s", key); }
 static int OnOff(Choice* c) { C(c[0], 0, "ASMR_OFF"); C(c[1], 1, "ASMR_ON"); return 2; }
 static int LowMedHigh(Choice* c) { C(c[0], 1, "ASMR_LOW"); C(c[1], 2, "ASMR_MEDIUM"); C(c[2], 3, "ASMR_HIGH"); return 3; }
-static int Percent(Choice* c) { for (int i = 0; i <= 10; ++i) { char k[24]; snprintf(k, 24, "ASMR_P_%d", i * 10); C(c[i], i * 10, k); } return 11; }
 static bool Custom() { g_cfg.preset = 5; return true; }
 
 // frame rate and field of view: the numbers ascending, with the automatic choice (0: the display's refresh
@@ -140,15 +139,25 @@ static const Item kVideo[] = {
     {"ASMR_FIELD_OF_VIEW", [](Choice* c) { return NumberChoices(false, c); }, [] { return g_cfg.fov > 1.f ? (int)lroundf(g_cfg.fov) : 0; },
         [](int v) { g_cfg.fov = (float)v; PatchesUpdate(); return false; }},
     {"ASMR_CUTSCENE_FOV", OnOff, [] { return g_cfg.fovLockCutscenes; }, [](int v) { g_cfg.fovLockCutscenes = v; return false; }},
+    {"ASMR_CAM_CENTER", [](Choice* c) { C(c[0], 0, "ASMR_OFF"); C(c[1], 1, "ASMR_SLOW"); C(c[2], 2, "ASMR_NORMAL"); return 3; },
+        [] { return g_cfg.camCenter; }, [](int v) { g_cfg.camCenter = v; return false; }},
+    {"ASMR_CAM_COMBAT", OnOff, [] { return g_cfg.camCombatCenter; }, [](int v) { g_cfg.camCombatCenter = v; return false; }},
+    {"ASMR_CAM_STAND_ZOOM", OnOff, [] { return g_cfg.camStandZoom; }, [](int v) { g_cfg.camStandZoom = v; return false; }},
     {"ASMR_LIP_SYNC", [](Choice* c) { int m = 0; for (int v = -60; v <= 200; v += 20) { char k[24];
                                        if (v < 0) snprintf(k, 24, "ASMR_MS_M%d", -v); else snprintf(k, 24, "ASMR_MS_%d", v); C(c[m++], v, k); } return m; },
         [] { return (int)lroundf(g_cfg.lipSyncMs / 20.f) * 20; }, [](int v) { g_cfg.lipSyncMs = v; return false; }},
-    {"ASMR_ANTI_ALIASING", [](Choice* c) { C(c[0], 0, "ASMR_OFF"); C(c[1], 1, "ASMR_FXAA"); C(c[2], 2, "ASMR_TAA"); return 3; },
-        [] { return g_cfg.taa ? 2 : g_cfg.aa ? 1 : 0; },
-        [](int v) { int aa = v == 1 ? 3 : 0; bool r = aa != g_cfg.aa; g_cfg.aa = aa; g_cfg.taa = v == 2; return r; }},
-    {"ASMR_TAA_SHARPNESS", Percent, [] { return (int)lroundf(g_cfg.taaSharp * 10.f) * 10; }, [](int v) { g_cfg.taaSharp = v / 100.f; return false; }},
-    {"ASMR_TAA_STRENGTH", [](Choice* c) { C(c[0], 0, "ASMR_NORMAL"); C(c[1], 1, "ASMR_STRONG"); C(c[2], 2, "ASMR_VERY_STRONG"); return 3; },
-        [] { return g_cfg.taaStrength; }, [](int v) { g_cfg.taaStrength = v; return false; }},
+    // Anti-aliasing: what the game's FXAA pass draws, and with SMAA Ultra two supersampling steps (the render
+    // scale: 140% is about twice the pixels, 200% four times). Leaving a supersampling step puts the scale back.
+    {"ASMR_ANTI_ALIASING", [](Choice* c) { C(c[0], 0, "ASMR_OFF"); C(c[1], 1, "ASMR_FXAA"); C(c[2], 2, "ASMR_SMAA_LOW"); C(c[3], 3, "ASMR_SMAA_MEDIUM");
+                                           C(c[4], 4, "ASMR_SMAA_HIGH"); C(c[5], 5, "ASMR_SMAA_ULTRA"); C(c[6], 6, "ASMR_SMAA_SSAA_2X");
+                                           C(c[7], 7, "ASMR_SMAA_SSAA_4X"); return 8; },
+        [] { return g_cfg.aaMode == 5 && g_cfg.renderScale == 200 ? 7 : g_cfg.aaMode == 5 && g_cfg.renderScale == 140 ? 6 : g_cfg.aaMode; },
+        [](int v) {
+            int scale = v == 7 ? 200 : v == 6 ? 140 : (g_cfg.renderScale == 140 || g_cfg.renderScale == 200) ? 100 : g_cfg.renderScale;
+            g_cfg.aaMode = v >= 6 ? 5 : v;
+            bool restart = scale != g_cfg.renderScale;
+            g_cfg.renderScale = scale;
+            return restart; }},
     {"ASMR_MOTION_BLUR", OnOff, [] { return g_cfg.motionBlur; }, [](int v) { g_cfg.motionBlur = v; return true; }},
     {"ASMR_DOF", OnOff, [] { return g_cfg.dof; }, [](int v) { g_cfg.dof = v; return false; }},
     {"ASMR_BLOOM", OnOff, [] { return g_cfg.bloom; }, [](int v) { g_cfg.bloom = v; return false; }},
@@ -171,9 +180,6 @@ static const Item kGraphics[] = {
         [] { return g_cfg.shadowRes; }, [](int v) { g_cfg.shadowRes = v; return true; }},
     {"ASMR_SHADOW_DETAIL", [](Choice* c) { C(c[0], 0, "ASMR_ORIGINAL"); C(c[1], 1, "ASMR_SHARP"); return 2; },
         [] { return g_cfg.shadowFullBoxes ? 1 : 0; }, [](int v) { g_cfg.shadowFullBoxes = v; g_cfg.shadowTapFix = v ? 1 : 0; return false; }},
-    {"ASMR_SHADOW_SMOOTHING", [](Choice* c) { C(c[0], 0, "ASMR_OFF"); C(c[1], 1, "ASMR_NORMAL"); C(c[2], 2, "ASMR_HIGH"); return 3; },
-        [] { return !g_cfg.shadowAA ? 0 : g_cfg.shadowAAWidth >= 2.25f ? 2 : 1; },
-        [](int v) { g_cfg.shadowAA = v != 0; if (v) g_cfg.shadowAAWidth = v == 2 ? 2.5f : 1.5f; return false; }},
     {"ASMR_AO", [](Choice* c) { C(c[0], 0, "ASMR_OFF"); C(c[1], 1, "ASMR_LOW"); C(c[2], 3, "ASMR_HIGH"); return 3; },
         [] { return g_cfg.ssao; }, [](int v) { g_cfg.ssao = v; return Custom(); }},
     {"ASMR_LIGHT_SHAFTS", LowMedHigh, [] { return g_cfg.lightShafts; }, [](int v) { g_cfg.lightShafts = v; return Custom(); }},
@@ -209,12 +215,12 @@ static int ValueString(const Item& it) {
 }
 static void Defaults(int pg) {
     if (pg == 0) {
-        g_cfg.vsync = 1; g_cfg.fpsCap = 0; g_cfg.fov = 0.f; g_cfg.aa = 3; g_cfg.taa = 0; g_cfg.taaSharp = 0.5f;
-        g_cfg.taaStrength = 1; g_cfg.fovLockCutscenes = 1;
+        g_cfg.vsync = 1; g_cfg.fpsCap = 0; g_cfg.fov = 0.f; g_cfg.aaMode = 5; g_cfg.fovLockCutscenes = 1;
+        g_cfg.camCenter = 1; g_cfg.camCombatCenter = 1; g_cfg.camStandZoom = 1;
         g_cfg.motionBlur = 1; g_cfg.dof = 1; g_cfg.bloom = 1; g_cfg.vignetteOn = 0; g_cfg.chromaOn = 0;
     } else {
         SettingsApplyPreset(4); g_cfg.shadowRes = 0; g_cfg.lodBias = 0.f;
-        g_cfg.shadowFullBoxes = 1; g_cfg.shadowTapFix = 1; g_cfg.shadowAA = 1; g_cfg.shadowAAWidth = 1.5f;
+        g_cfg.shadowFullBoxes = 1; g_cfg.shadowTapFix = 1;
     }
     PatchesUpdate();
     SettingsSave();

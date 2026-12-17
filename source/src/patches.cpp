@@ -121,7 +121,6 @@ static void InstallFrameRate() {
 
 // Once per presented frame: wait for the frame's time slot, then hand the real frame time to the engine.
 void FovFrame();
-static void JitterFrame();
 static void PhysicsFrame(float dt);
 static void ProbePresent(float dtFed);
 static void ProbeOpen();
@@ -172,13 +171,14 @@ static void AspectDiag() {
         *(const float*)(r + 8), *(const float*)(r + 0xc), *(const int*)(r + 0x10), g_bbW, g_bbH, g_aspect);
 }
 
+void CameraFrame();
 void PatchesFrame() {
     ShadersFrame();
+    CameraFrame();
     CutsceneFrame();
     AspectFix();
     AspectDiag();
     FovFrame();
-    JitterFrame();
     RenderFlagsFrame();
     if (!s_app) return;
     // With VSync on and the frame rate at the display's (the default), VSync alone paces the frames. Timing them
@@ -284,11 +284,13 @@ static void LogCamera(DWORD cam, char site) {
 // The game draws its menus, loading screens and parts of the HUD as 3D scenes with their own perspective
 // cameras. All of those carry object flag 0x02000000 (flags C7000081 main menu, C7000881 loading and HUD,
 // C7000085 the 90 degree environment camera); the world and cutscene camera does not (C50000C1).
-// Only cameras without that flag get the custom field of view.
+// The world camera object lives on after a visit to the main menu, and from then on it carries that flag too
+// (C70000C1), so it is also told apart by flag 0x40, which only it has.
+// Only these cameras get the custom field of view.
 static bool IsWorldCamera(DWORD cam) {
     if (g_cfg.dbgFovAll) return true;
     DWORD flags = *(const DWORD*)(uintptr_t)(cam + 4);
-    return !(flags & 0x02000000);
+    return !(flags & 0x02000000) || (flags & 0x40);
 }
 
 static LONG CALLBACK FovVeh(EXCEPTION_POINTERS* ep) {
@@ -383,7 +385,7 @@ static bool s_fovPatched;
 static void FovPatch(bool on);
 void FovFrame() {
     if (!g_cfg.dbgFovWatch) {
-        bool want = g_patchFov && (s_fovK != 1.f || g_cfg.dbgSpeedProbe || g_cfg.taa);
+        bool want = g_patchFov && (s_fovK != 1.f || g_cfg.dbgSpeedProbe);
         if (want != s_fovPatched) FovPatch(want);
         return;
     }
@@ -489,11 +491,13 @@ static void ProbeOpen() {
     Log("Speed probe %s", s_probe ? "recording to speed.bin" : "could not open speed.bin");
 }
 
-static volatile DWORD s_taaView = 0, s_taaCam = 0;
+static volatile DWORD s_worldView = 0, s_worldCam = 0;
+volatile float g_camM[16];                  // the world camera's matrix (camera + 0x30), newest
+volatile LONG g_camSeq = 0;
 extern "C" void __cdecl AsmrFovForCamera(float* v, DWORD cam, DWORD ret, DWORD view) {
     LogCamera(cam, 'P');
     if (IsWorldCamera(cam) && ret - 5 == (DWORD)(uintptr_t)s_fovSite[0]) {
-        if (cam != s_taaCam) {
+        if (cam != s_worldCam) {
             static int changes = 0;
             if (++changes <= 40) {
                 const float* c = (const float*)(uintptr_t)cam;
@@ -502,7 +506,10 @@ extern "C" void __cdecl AsmrFovForCamera(float* v, DWORD cam, DWORD ret, DWORD v
                     *(const DWORD*)(uintptr_t)(cam + 4), *(const DWORD*)(uintptr_t)(cam + 8), *(const DWORD*)(uintptr_t)(cam + 0x1b8));
             }
         }
-        s_taaView = view; s_taaCam = cam;
+        s_worldView = view; s_worldCam = cam;
+        const float* m = (const float*)(uintptr_t)(cam + 0x30);
+        for (int i = 0; i < 16; ++i) g_camM[i] = m[i];
+        InterlockedIncrement(&g_camSeq);
     }
     if (IsWorldCamera(cam)) {
         ProbeCamera(cam, ret - 5 == (DWORD)(uintptr_t)s_fovSite[0] ? 1 : ret - 5 == (DWORD)(uintptr_t)s_fovSite[1] ? 2 : 0);
@@ -584,128 +591,9 @@ static void InstallPhysics() {
     Log("Physics: one step per frame (%d of 4 places)", n);
 }
 
-// ------------------------------------------------------------------ TAA: sub-pixel camera jitter
-// The render view setup (Game.exe 0x60b4fc..) builds the perspective projection on the stack and copies it to
-// the render view (+0x58, D3D row-vector layout) at 0x60b5d7, before the frustum is built from it (0x43fd50).
-// With TAA on, the two instructions after the copy ("fstp [esp+4]; fld [esp+0x28]", 8 bytes at 0x60b5d9)
-// become "call AsmrJitterStub; nop x3": the stub runs them, then offsets the world camera's projection by
-// less than a pixel (a different offset each frame), which TAA turns into extra detail over time.
-// The game thread sets up each frame's camera while the render thread is still drawing and presenting the one
-// before, so the setup for the next frame can land a fraction of a millisecond before or after the render
-// thread reaches Present. Reading "the newest camera" at Present therefore picked the wrong frame's camera
-// and sub-pixel offset now and then (in bursts, as the two threads drift in and out of step). Each setup goes
-// into a small ring with the time it was made; at Present the camera used is the newest one set up before the
-// render thread began this frame (when its previous Present returned).
-static TaaFrame s_taaRing[8];
-static volatile LONG s_taaHead = -1;
-static uint32_t s_taaSeq = 0;
-static int64_t s_frameStart = 0;                // render thread: when the previous Present returned
-int g_taaTest = 0;
 volatile bool g_dbgFreeze = false;
 void ProbeMark(int kind);
-
-void TaaPresentReturned() {
-    LARGE_INTEGER n; QueryPerformanceCounter(&n); s_frameStart = n.QuadPart;
-    ProbeMark(5);
-}
-
-bool TaaFrameForPresent(TaaFrame* out, TaaFrame* newest) {
-    LONG h = s_taaHead;
-    if (h < 0) return false;
-    if (newest) *newest = s_taaRing[h & 7];
-    for (int i = 0; i < 6; ++i) {
-        const TaaFrame& f = s_taaRing[(h - i) & 7];
-        if (f.seq == 0) break;
-        if (s_frameStart == 0 || f.t < s_frameStart) { *out = f; return true; }
-    }
-    *out = s_taaRing[h & 7];                    // the game ran far ahead (should not happen): take the newest
-    return true;
-}
-static uint8_t* s_jitterSite = nullptr;
-static bool s_jitterPatched = false;
-static const uint8_t kJitterOrig[8] = {0xD9, 0x5C, 0x24, 0x04, 0xD9, 0x44, 0x24, 0x28};
-static double Halton(int i, int b) { double f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i /= b; } return r; }
-
-extern "C" void __cdecl AsmrJitter(uint8_t* view) {
-    if ((DWORD)(uintptr_t)view != s_taaView || !g_cfg.taa || g_bbW <= 0 || g_bbH <= 0) return;
-    float* P = (float*)(view + 0x58);
-    float* W = (float*)(view + 0x18);           // the camera's world matrix (row 3: its position)
-    LONG slot = (s_taaHead + 1) & 7;
-    TaaFrame& f = s_taaRing[slot];
-    for (int i = 0; i < 16; ++i) { f.P[i] = P[i]; f.V[i] = W[i]; }
-    if (s_probe) {                              // speed probe: the camera's real world matrix for this frame
-        ProbeRec r = {};
-        r.kind = 3; r.t = ProbeNow(); r.frame = s_app ? *(volatile uint32_t*)(s_app + 0x3f4) : 0; r.pad[2] = ProbeThread();
-        r.dt = s_app ? *(volatile float*)(s_app + 0x3f0) : 0.f;
-        memcpy(r.m, W, 64);
-        ProbeWrite(r);
-    }
-    int k = (int)(s_taaSeq % 8) + 1;
-    float ox = (float)Halton(k, 2) - 0.5f, oy = (float)Halton(k, 3) - 0.5f;
-    if (g_taaTest == 2 || g_taaTest == 3) ox = oy = 0.f;
-    if (g_taaTest == 4) { ox = (s_taaSeq & 1) ? 8.f : -8.f; oy = 0.f; }    // debug: which frame is which
-    if (g_taaTest == 5) { ox = 0.f; oy = (s_taaSeq & 1) ? 8.f : -8.f; }
-    P[8] += 2.f * ox / (float)g_bbW;            // row 2 (multiplied by view z, which is w): a constant
-    P[9] += 2.f * oy / (float)g_bbH;            // offset in normalized device coordinates
-    f.jx = ox; f.jy = oy; f.viewKind = 1;
-    f.seq = ++s_taaSeq;
-    LARGE_INTEGER now; QueryPerformanceCounter(&now); f.t = now.QuadPart;
-    MemoryBarrier();
-    InterlockedExchange(&s_taaHead, slot);
-    static int dumped = 0;
-    if (g_cfg.dbgGfxProbe && dumped < 2 && s_taaSeq > 300u + (uint32_t)dumped * 60u) {
-        ++dumped;
-        const float* v = (const float*)view;
-        Log("TAA view %p cam %08lX dump:", view, s_taaCam);
-        for (int r = 0; r < 108; r += 8)
-            Log("  +%03X %10.4f %10.4f %10.4f %10.4f %10.4f %10.4f %10.4f %10.4f", r * 4, v[r], v[r + 1], v[r + 2], v[r + 3], v[r + 4], v[r + 5], v[r + 6], v[r + 7]);
-        if (s_taaCam) { const float* c = (const float*)(uintptr_t)(s_taaCam + 0x30);
-            for (int r = 0; r < 16; r += 4) Log("  cam+%02X %10.4f %10.4f %10.4f %10.4f", 0x30 + r * 4, c[r], c[r + 1], c[r + 2], c[r + 3]); }
-    }
-}
-extern "C" void AsmrJitterStub();
-__asm__(
-    ".intel_syntax noprefix\n"
-    ".text\n"
-    ".globl _AsmrJitterStub\n"
-    "_AsmrJitterStub:\n"
-    "    fstp dword ptr [esp+8]\n"           // the two instructions this call replaced, one slot deeper
-    "    fld dword ptr [esp+0x2c]\n"
-    "    pushfd\n"
-    "    pushad\n"
-    "    sub esp, 108\n"
-    "    fnsave [esp]\n"
-    "    push ebp\n"
-    "    call _AsmrJitter\n"
-    "    add esp, 4\n"
-    "    frstor [esp]\n"
-    "    add esp, 108\n"
-    "    popad\n"
-    "    popfd\n"
-    "    ret\n"
-    ".att_syntax prefix\n");
-
-static void JitterFrame() {
-    if (!s_jitterSite) return;
-    bool want = g_cfg.taa && g_patchFov && !g_cfg.dbgNoPatches;
-    if (want == s_jitterPatched) return;
-    if (want) {
-        if (memcmp(s_jitterSite, kJitterOrig, 8)) return;
-        uint8_t patch[8] = {0xE8, 0, 0, 0, 0, 0x90, 0x90, 0x90};
-        int32_t rel = (int32_t)((uint8_t*)&AsmrJitterStub - (s_jitterSite + 5));
-        memcpy(patch + 1, &rel, 4);
-        if (!WriteMem(s_jitterSite, patch, 8)) return;
-    } else {
-        if (s_jitterSite[0] != 0xE8 || !WriteMem(s_jitterSite, kJitterOrig, 8)) return;
-    }
-    s_jitterPatched = want;
-    Log("TAA camera jitter %s", want ? "on" : "off");
-}
-static void InstallJitter() {
-    uint8_t* p = (uint8_t*)0x60b5d9;
-    if (Readable(p, 8) && !memcmp(p, kJitterOrig, 8) && !memcmp(p - 2, "\xF3\xA5", 2)) s_jitterSite = p;
-    else Log("TAA: projection code not as expected, no camera jitter");
-}
+void PresentReturned() { ProbeMark(5); }
 
 // ------------------------------------------------------------------ FOV through the camera presets
 // The camera presets come from BaseSpiderMan.pkz: parameter blocks (chunk 0x1391, version 6, 0x168 bytes)
@@ -958,7 +846,6 @@ static void InstallCutsceneClock() {
 void PatchesInstall() {
     QueryPerformanceFrequency(&s_qpf);
     InstallShadowSize();
-    InstallJitter();
     InstallPhysics();
     InstallFrameRate();
     InstallCutsceneClock();

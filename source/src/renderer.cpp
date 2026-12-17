@@ -34,7 +34,8 @@ void RendererFrame(IDirect3DDevice9* dev) {
     dev->GetDepthStencilSurface(&ds);
 
     if (SUCCEEDED(dev->BeginScene())) {
-        if (g_cfg.pfxEnabled || g_cfg.taa) PostFxRender(dev);
+        PostFxAaPresent(dev);
+        if (g_cfg.pfxEnabled) PostFxRender(dev);
         if (g_cfg.dbgTaaKeys) PostFxCapture(dev);
         MenuDraw(dev);
         dev->EndScene();
