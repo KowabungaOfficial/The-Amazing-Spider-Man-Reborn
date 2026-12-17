@@ -1,4 +1,4 @@
-Amazing Spider-Man Reborn 1.12
+Amazing Spider-Man Reborn 1.13
 ==============================
 
 Modern PC fixes and options for The Amazing Spider-Man (2012, Beenox).
@@ -10,7 +10,7 @@ own Settings menu, in new tabs (CONTROLLER, VIDEO and GRAPHICS), in all six
 of the game's languages.
 
 
-NEW IN 1.12
+NEW IN 1.13
 -----------
 - The CONTROLLER tab is now right below CONTROLS in the Settings menu, so
   the tabs read GAME, AUDIO, CONTROLS, CONTROLLER, VIDEO, GRAPHICS (the
@@ -23,6 +23,10 @@ NEW IN 1.12
   CONTROLLER jumped back to the tab under the pointer). The tab under a
   still pointer now only counts while the mouse is the device used last,
   or when you click it, as with the game's own tabs.
+
+
+NEW IN 1.12
+-----------
 - CONTROLLER tab: three row names were too long for their row in German,
   Italian and Spanish and ran into the row's left arrow. They are shorter
   now (AUSWEICHEN / AKTION, COLPO / PRESA, DISPARO / ATRAPAR). The tab was
@@ -43,7 +47,7 @@ NEW IN 1.11
   the menus, on the loading screens and in play. The pictures are drawn
   into the game's own fonts (Game.exe and the game's texts are not
   changed). With Swap A and B the two pictures swap too.
-- CONTROLLER, a new tab in the game's Settings menu (below CONTROLS): give
+- CONTROLLER, a new tab in the game's Settings menu (below GRAPHICS): give
   any of nine buttons another job. Its rows are JUMP, ATTACK, WEB-SHOOT /
   WEB-GRAB, DODGE / INTERACT, WEB-SWING, WEB-RUSH, WEB-RETREAT, PHOTO MODE
   and CELL PHONE, each showing the button that does it now, in your pad's
