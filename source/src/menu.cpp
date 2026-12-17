@@ -352,6 +352,7 @@ static void TabGraphics() {
     Check("Heat haze", &g_cfg.heat);
     Check("Halo glow", &g_cfg.halo);
     Check("Lens flare", &g_cfg.lensFlare, "The blue streak lines and star flares on lights, and the lens flares in the city.");
+    Check("HUD at screen edges", &g_cfg.hudEdges, "On a screen wider than 16:9 (ultrawide), the HUD's corner and side pieces sit at the screen's edges. Off: the whole HUD stays in the middle 16:9 part, as on a 16:9 screen. Menus always stay in the middle.");
     Check("Web Rush overlay", &g_cfg.webRushOverlay, "The view from inside Spider-Man's mask while you hold Web Rush: the tint and the hex-patterned lenses. Off shows the world as it is (the target markers stay).");
     ImGui::BeginDisabled(!g_cfg.webRushOverlay);
     Check("Fit the Web Rush overlay to the screen", &g_cfg.screenFxFit, "The overlay is made for the game's own field of view on a 16:9 screen. With a wider field of view or an ultrawide screen its edges showed: hard edges, light strips at the sides and the lenses shrunk into the middle. This draws it as the game would at its own field of view, stretched to the width of wider screens.");

@@ -73,6 +73,7 @@ struct Settings {
     int shadowBiasFix = 1;     // characters get the shadow slope bias the game was tuned for at 2048 (no self-shadow patches)
     int screenFxFit  = 1;      // the Web Rush view (inside the mask) drawn with the game's own FOV, filling wide screens
     int webRushOverlay = 1;    // the Web Rush view (tinted mask and lenses) shown
+    int hudEdges     = 1;      // on a screen wider than 16:9: the HUD's side pieces at the screen's edges (0: in the middle 16:9)
     int lightLeakFix = 1;      // the BioDome lab's light stays in the lab (its shadows leave out the walls)
     int shadowEdgeFix = 1;     // lamps: a door frame at the edge of a lamp's shadow view also shadows the last sliver (no thin light lines)
     int shadowRes     = 0;     // 0 = the game's size for the shadow quality, else 1024 / 2048 / 4096 / 8192
@@ -192,6 +193,7 @@ int  RunDisplayMode();       // the display mode of this session (render scale o
 void RunDisplayModeLatch();
 void ShadersInstall(IDirect3DDevice9* dev);
 void ShadersFrame();
+void ShadersPresent();
 void IntroFilesFrame();
 extern volatile LONG g_gamePolls;     // controller polls by the game loop (a heartbeat)
 extern volatile DWORD g_gameThread;   // the game loop thread (polls the controller, runs the cameras)

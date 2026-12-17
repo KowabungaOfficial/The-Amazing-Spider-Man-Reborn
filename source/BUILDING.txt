@@ -96,6 +96,26 @@ Design notes
       Web Rush (Ctrl+F3 now also lists unblended draws whose world origin is
       at the camera, with c0..c6 and c15, and each group's distance from it)
       and the per-group sweep (Ctrl+F8)
+    - HUD at screen edges (1.10, shaders.cpp HudEdges, hudEdges=1): the HUD
+      is a 3D scene drawn with its own camera (near 0.01, far 15.3, worked
+      out from kf4ViewProj2/3; menus use far 100), laid out for 16:9, so on
+      a wider screen (AspectFix) it sits in the middle 16:9 part. The game
+      has a 4:3 version (HUD_InGame_Anim#Offset_4_3) but none for wider
+      screens. For each draw with that camera the middle of the draw's own
+      extent is found (its vertices, read once from managed / readable
+      vertex buffers, or the caller's data for DrawPrimitiveUP) and taken
+      through its world matrix and the view-projection; a piece whose
+      middle is further out than 0.35 of the 16:9 half width, but not past
+      it (the phone is placed at the real screen edge by the game), gets
+      clip x moved by the room at that side: c0 += (1 - s) c3, s = (16/9) /
+      shape. Text comes from write-only dynamic buffers: a draw that cannot
+      be read follows the last piece drawn with the same world matrix (this
+      frame or the one before), so a tutorial box moves with its icon and
+      text; with no such piece its anchor (the world origin) decides
+    - debug: the blended-draw list (Ctrl+F3) and its key handling now run at
+      Present, so they also work while a tutorial pauses the game; HUD
+      groups list each piece's screen position. F8 sweep step 14: the HUD in
+      the middle
     - aspect ratio 21:9 / 32:9 (1.10, aspect=5/6): registry AspectRatio 4
       (free shape) and AspectFix writes 64:27 or 32:9 instead of the
       picture's shape

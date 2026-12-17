@@ -24,6 +24,7 @@ void RendererReset(IDirect3DDevice9* dev) {
 
 void RendererFrame(IDirect3DDevice9* dev) {
     InputFrame();
+    ShadersPresent();
     if (dev->TestCooperativeLevel() != D3D_OK) return;
 
     if (!s_sb && FAILED(dev->CreateStateBlock(D3DSBT_ALL, &s_sb))) s_sb = nullptr;

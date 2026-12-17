@@ -12,6 +12,17 @@ game's languages.
 
 NEW IN 1.10
 -----------
+- HUD at the screen's edges on ultrawide (GRAPHICS tab: HUD AT SCREEN
+  EDGES, and the F1 menu; on by default), as in Iron Brigade Reborn. On a
+  screen wider than 16:9 the HUD's side pieces, such as the tutorial boxes,
+  move out to the screen's edges, each piece whole (its box, icon and
+  text). Pieces in the middle (button prompts) stay where they are, and
+  pieces the game already puts at the screen's edge (the phone) stay
+  there. Menus, Settings and loading screens stay in the middle 16:9. Off
+  keeps the whole HUD in the middle 16:9. On 16:9 and narrower screens
+  nothing changes. Checked in a 3440x1440 window: the tutorial box moves to
+  the right edge, the prompt and the phone stay, and the pause menu and
+  Settings are unchanged.
 - Web Rush view with a wider field of view or on an ultrawide screen:
   holding Web Rush shows the world from inside Spider-Man's mask, a tint
   with two eye holes and hex-patterned lenses. The game keeps that view
@@ -240,6 +251,11 @@ Display
     screens and videos keep their 16:9 shape, centred, instead of being
     stretched to the screen's width (the game took its screen shape from
     the window it first opened, not from the picture)
+  - Ultrawide (21:9, 32:9): the HUD's side pieces sit at the screen's
+    edges (HUD AT SCREEN EDGES, GRAPHICS tab; off keeps them in the middle
+    16:9), menus and loading screens stay in the middle, the 3D picture
+    shows more at the sides instead of being stretched, and the Web Rush
+    view fills the whole width
   - Fullscreen at any refresh rate, borderless window, or windowed
   - Render scale, 50 to 200%: the game draws at that share of the screen's
     resolution and the picture is scaled to the screen (above 100% sharper
@@ -480,9 +496,10 @@ NOTES
   restart. The mod's menu offers a "Restart now" button.
 
 NOT YET DONE
-- Ultrawide HUD: on 21:9 and 32:9 the HUD and menus are no longer stretched;
-  they stay 16:9 in the middle of the screen. Moving the HUD out to the
-  screen's edges needs the game's HUD system changed, which is not done yet.
+- Ultrawide HUD: only the HUD pieces seen in testing were checked at the
+  screen's edges (tutorial boxes, button prompts, the phone). A piece whose
+  text is drawn before its box can stay in the middle while its box moves;
+  HUD AT SCREEN EDGES off puts the whole HUD back in the middle.
 - Button prompts stay in the Xbox style with PlayStation and Nintendo pads.
 - Draw distance: checked again for 1.06. The renderer keeps the launcher's
   draw distance setting but none of the twelve places that read the

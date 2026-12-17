@@ -165,8 +165,8 @@ static ShaderInfo s_curInfo;
 struct SweepStep { int fx, pcf, bias, shfix; float aa; int edge; const char* name; };
 extern int g_shFixDbg, g_edgeFixDbg; extern float g_shadowAAWidthDbg;
 static const SweepStep kSweep[] = {
-    {0, 0, 0, 0, -1.f, -1, "normal (Web Rush view fitted)"}, {12, 0, 0, 0, -1.f, -1, "Web Rush view as the game draws it"},
-    {13, 0, 0, 0, -1.f, -1, "Web Rush view hidden"}, {0, 0, 0, 0, -1.f, -1, "normal again"}};
+    {0, 0, 0, 0, -1.f, -1, "normal (HUD at the screen edges)"}, {14, 0, 0, 0, -1.f, -1, "HUD in the middle 16:9"},
+    {12, 0, 0, 0, -1.f, -1, "Web Rush view as the game draws it"}, {0, 0, 0, 0, -1.f, -1, "normal again"}};
 int FxSweepCount() { return (int)(sizeof(kSweep) / sizeof(kSweep[0])); }
 const char* FxSweepSet(int i) {
     if (i < 0 || i >= FxSweepCount()) { s_fxTest = 0; s_pcfStep = 0; s_biasStep = 0; g_shFixDbg = 0; g_shadowAAWidthDbg = -1.f; g_edgeFixDbg = -1; return "done"; }
@@ -410,7 +410,6 @@ static void FlareLogFrame();
 static bool EdgeFixOn();
 static void FxKeys() {
     if (!g_cfg.dbgFxKeys) return;
-    FlareKeys();
     if (GetAsyncKeyState(VK_CONTROL) & 0x8000) {   // Ctrl+F2 below; Ctrl+F3 / F5 / F6 / F7 are the flare keys
         static bool c2 = false;
         bool k2 = (GetAsyncKeyState(VK_F2) & 0x8000) != 0;
@@ -460,11 +459,12 @@ static void FxKeys() {
     f3 = k3; f2 = k2;
     f10 = k10; f11 = k11; f7 = k7;
 }
+static void HudEdgesPresent();
+void ShadersPresent() { if (g_cfg.dbgFxKeys) FlareKeys(); FlareLogFrame(); HudEdgesPresent(); }   // render thread, each Present
 void ShadersFrame() {
     FxKeys();
     ShadowJitterFrame();
     ShadowLogFrame();
-    FlareLogFrame();
     if (!g_cfg.dbgShaderDump) return;
     static DWORD last = 0;
     if (GetTickCount() - last < 2000) return;
@@ -628,7 +628,105 @@ static void TexHooksInstall(IDirect3DDevice9* dev) {
 }
 static bool IsParticleDraw() { return (s_curVsInfo.tags & kParticleVS) != 0; }
 // census (debug)
-struct FlareGroup { uint32_t ps, vs; void* tex; DWORD src, dst; bool particle; int draws; DWORD blend = 0; float dEye = 1e9f; float c[8][4] = {}; };
+// The vertices of the draw being made (set by the draw hooks): which part of the vertex buffer, or the caller's data.
+struct DrawVerts { int kind = 0; UINT first = 0, count = 0; const void* up = nullptr; UINT upStride = 0; };
+static DrawVerts s_dv;
+static UINT PrimVerts(D3DPRIMITIVETYPE t, UINT n) {
+    switch (t) { case D3DPT_TRIANGLELIST: return n * 3; case D3DPT_TRIANGLESTRIP: case D3DPT_TRIANGLEFAN: return n + 2;
+                 case D3DPT_LINELIST: return n * 2; case D3DPT_LINESTRIP: return n + 1; default: return n; }
+}
+// The draw's own extent (its vertices' positions, before the world matrix): HUD pieces are drawn from their anchor,
+// and a piece can reach far from it (a tutorial box beside the button prompt it hangs from). Read only from vertex
+// buffers the CPU may read (managed, system memory, or not write-only) or from the caller's data; static buffers are
+// remembered for a while.
+struct BoxKey { void* vb; UINT start, size; bool operator==(const BoxKey& o) const { return vb == o.vb && start == o.start && size == o.size; } };
+struct BoxKeyHash { size_t operator()(const BoxKey& k) const { return (size_t)k.vb ^ ((size_t)k.start * 2654435761u) ^ ((size_t)k.size << 7); } };
+struct Box { bool ok; float lo[3], hi[3]; };
+static std::unordered_map<BoxKey, Box, BoxKeyHash> s_boxes;
+static DWORD s_boxesAt = 0;
+static bool DrawBox(IDirect3DDevice9* d, float lo[3], float hi[3]) {
+    if (!s_dv.kind || !s_dv.count || s_dv.count > 65536) return false;
+    int posOff = -1, posStream = 0, posType = -1;
+    IDirect3DVertexDeclaration9* decl = nullptr;
+    if (SUCCEEDED(d->GetVertexDeclaration(&decl)) && decl) {
+        D3DVERTEXELEMENT9 el[MAXD3DDECLLENGTH]; UINT n = 0;
+        if (SUCCEEDED(decl->GetDeclaration(el, &n)))
+            for (UINT i = 0; i < n && el[i].Stream != 0xff; ++i)
+                if (el[i].Usage == D3DDECLUSAGE_POSITION && el[i].UsageIndex == 0) { posOff = el[i].Offset; posStream = el[i].Stream; posType = el[i].Type; break; }
+        decl->Release();
+    } else {
+        DWORD fvf = 0;
+        if (SUCCEEDED(d->GetFVF(&fvf)) && (fvf & D3DFVF_POSITION_MASK) == D3DFVF_XYZ) { posOff = 0; posType = D3DDECLTYPE_FLOAT3; }
+    }
+    if (posOff < 0 || (posType != D3DDECLTYPE_FLOAT2 && posType != D3DDECLTYPE_FLOAT3 && posType != D3DDECLTYPE_FLOAT4)) return false;
+    int comps = posType == D3DDECLTYPE_FLOAT2 ? 2 : 3;
+    auto scan = [&](const uint8_t* base, UINT stride) {
+        for (int k = 0; k < 3; ++k) { lo[k] = 1e30f; hi[k] = -1e30f; }
+        for (UINT i = 0; i < s_dv.count; ++i) {
+            const float* v = (const float*)(base + (size_t)i * stride + posOff);
+            for (int k = 0; k < 3; ++k) { float x = k < comps ? v[k] : 0.f; if (x < lo[k]) lo[k] = x; if (x > hi[k]) hi[k] = x; }
+        }
+        return lo[0] <= hi[0] && fabsf(lo[0]) < 1e6f && fabsf(hi[0]) < 1e6f;
+    };
+    if (s_dv.kind == 3) return posStream == 0 && s_dv.up && s_dv.upStride && scan((const uint8_t*)s_dv.up, s_dv.upStride);
+    IDirect3DVertexBuffer9* vb = nullptr; UINT off = 0, stride = 0;
+    if (FAILED(d->GetStreamSource(posStream, &vb, &off, &stride)) || !vb) return false;
+    D3DVERTEXBUFFER_DESC vd;
+    bool ok = false;
+    if (SUCCEEDED(vb->GetDesc(&vd)) && stride) {
+        UINT start = off + s_dv.first * stride, size = s_dv.count * stride;
+        bool readable = vd.Pool == D3DPOOL_MANAGED || vd.Pool == D3DPOOL_SYSTEMMEM || !(vd.Usage & D3DUSAGE_WRITEONLY);
+        bool keep = !(vd.Usage & D3DUSAGE_DYNAMIC);
+        if (GetTickCount() - s_boxesAt > 10000) { s_boxes.clear(); s_boxesAt = GetTickCount(); }
+        BoxKey key{vb, start, size};
+        auto it = keep ? s_boxes.find(key) : s_boxes.end();
+        if (it != s_boxes.end()) {
+            ok = it->second.ok; memcpy(lo, it->second.lo, 12); memcpy(hi, it->second.hi, 12);
+        } else if (readable && (UINT64)start + size <= vd.Size) {
+            void* p = nullptr;
+            if (SUCCEEDED(vb->Lock(start, size, &p, D3DLOCK_READONLY)) && p) { ok = scan((const uint8_t*)p, stride); vb->Unlock(); }
+            if (keep) { Box b; b.ok = ok; memcpy(b.lo, lo, 12); memcpy(b.hi, hi, 12); s_boxes[key] = b; }
+        }
+    }
+    vb->Release();
+    return ok;
+}
+struct FlareGroup { uint32_t ps, vs; void* tex; DWORD src, dst; bool particle; int draws; DWORD blend = 0; float dEye = 1e9f; float c[8][4] = {};
+                    float zn = 0, zf = 0, oxMin = 9, oxMax = -9, cxMin = 9, cxMax = -9; int boxes = 0; };
+// The camera a draw uses, from its view-projection rows (c2 = A c3 - A n in D3D's perspective): near and far plane.
+// The HUD and loading screens use near 0.01, far 15.3; menus far 100; the world near 0.1, far 800 (log, patches.cpp).
+static bool ViewNearFar(float* zn, float* zf) {
+    const float* z = s_vsC[2]; const float* w = s_vsC[3];
+    float ww = w[0] * w[0] + w[1] * w[1] + w[2] * w[2];
+    if (ww < 1e-8f) return false;
+    float A = (z[0] * w[0] + z[1] * w[1] + z[2] * w[2]) / ww;
+    if (!(A > 1.0000001f)) return false;
+    float n = (A * w[3] - z[3]) / A;
+    *zn = n; *zf = A * n / (A - 1.f);
+    return n > 0.f;
+}
+// Where the draw's world origin lands across the screen (-1 left edge .. 1 right edge).
+static bool OriginNdcX(float* x) {
+    float p[4] = {s_vsC[4][3], s_vsC[5][3], s_vsC[6][3], 1.f};
+    float cx = 0, cw = 0;
+    for (int i = 0; i < 4; ++i) { cx += s_vsC[0][i] * p[i]; cw += s_vsC[3][i] * p[i]; }
+    if (!(cw > 1e-6f)) return false;
+    *x = cx / cw; return true;
+}
+// Where the middle of the draw's own extent lands across the screen; *box says whether its vertices could be read
+// (if not, the anchor is used).
+static bool PieceNdcX(IDirect3DDevice9* d, float* x, bool* box) {
+    float lo[3], hi[3];
+    *box = DrawBox(d, lo, hi);
+    if (!*box) return OriginNdcX(x);
+    float c[4] = {(lo[0] + hi[0]) * 0.5f, (lo[1] + hi[1]) * 0.5f, (lo[2] + hi[2]) * 0.5f, 1.f}, w[4];
+    for (int r = 0; r < 3; ++r) w[r] = s_vsC[4 + r][0] * c[0] + s_vsC[4 + r][1] * c[1] + s_vsC[4 + r][2] * c[2] + s_vsC[4 + r][3];
+    w[3] = 1.f;
+    float cx = 0, cw = 0;
+    for (int i = 0; i < 4; ++i) { cx += s_vsC[0][i] * w[i]; cw += s_vsC[3][i] * w[i]; }
+    if (!(cw > 1e-6f)) return OriginNdcX(x);
+    *x = cx / cw; return true;
+}
 // How far the draw's world origin (kf4World / kWorld rows c4..c6, .w) is from the camera (kf4EyePos c15): the
 // game keeps its full-screen effects (Web Rush, spider-sense) in front of the camera, at its position.
 static float EyeDist() {
@@ -639,16 +737,24 @@ static int s_flLog = 0;                   // 1 armed, 2 this frame
 static std::vector<FlareGroup> s_flGroups, s_flLast;
 static int s_flSkip = -1;                 // index into s_flLast
 static bool s_flSkipAllParticles = false;
-static void FlareLogDraw() {
+static void FlareLogDraw(IDirect3DDevice9* d) {
     if (s_flLog != 2) return;
     float de = EyeDist();
-    if (!s_rsBlend && !(de < 1.f)) return;   // blended draws, and anything kept at the camera
+    float zn = 0, zf = 0, ox = 0;
+    bool nf = ViewNearFar(&zn, &zf), hud = nf && zf < 50.f, hasX = OriginNdcX(&ox);
+    if (!s_rsBlend && !(de < 1.f) && !hud) return;   // blended draws, anything kept at the camera, the HUD camera's
     for (auto& g : s_flGroups)
-        if (g.ps == s_curInfo.hash && g.vs == s_curVsInfo.hash && g.tex == s_tex0 && g.src == s_rsSrc && g.dst == s_rsDst && g.blend == s_rsBlend) {
-            ++g.draws; if (de < g.dEye) g.dEye = de; return;
+        if (g.ps == s_curInfo.hash && g.vs == s_curVsInfo.hash && g.tex == s_tex0 && g.src == s_rsSrc && g.dst == s_rsDst && g.blend == s_rsBlend &&
+            fabsf(g.zf - zf) < 0.5f) {
+            ++g.draws; if (de < g.dEye) g.dEye = de;
+            if (hasX) { if (ox < g.oxMin) g.oxMin = ox; if (ox > g.oxMax) g.oxMax = ox; }
+            if (hud) { float cx; bool bx; if (PieceNdcX(d, &cx, &bx)) { if (cx < g.cxMin) g.cxMin = cx; if (cx > g.cxMax) g.cxMax = cx; } g.boxes += bx; }
+            return;
         }
     FlareGroup g{s_curInfo.hash, s_curVsInfo.hash, s_tex0, s_rsSrc, s_rsDst, IsParticleDraw(), 1};
-    g.blend = s_rsBlend; g.dEye = de;
+    g.blend = s_rsBlend; g.dEye = de; g.zn = zn; g.zf = zf;
+    if (hasX) g.oxMin = g.oxMax = ox;
+    if (hud) { float cx; bool bx; if (PieceNdcX(d, &cx, &bx)) g.cxMin = g.cxMax = cx; g.boxes = bx; }
     memcpy(g.c, s_vsC, 7 * 16); memcpy(g.c[7], s_vsC[15], 16);
     s_flGroups.push_back(g);
 }
@@ -660,8 +766,10 @@ static void FlareLogFrame() {
             char info[160] = "no texture";
             if (g.tex) TexInfo((IDirect3DBaseTexture9*)g.tex, info, sizeof(info));
             uint32_t h = g.tex ? CachedTexHash((IDirect3DBaseTexture9*)g.tex) : 0;
-            Log("  [%d] %d draws: ps %08x vs %08x%s blend %s%lu/%lu tex %p %s hash %08x%s eye %.3f%s", i++, g.draws, g.ps, g.vs, g.particle ? " (particle)" : "",
-                g.blend ? "" : "OFF ", g.src, g.dst, g.tex, info, h, IsFlareTex(h) ? " LENS FLARE" : "", g.dEye, g.dEye < 0.05f ? " AT CAMERA" : "");
+            Log("  [%d] %d draws: ps %08x vs %08x%s blend %s%lu/%lu tex %p %s hash %08x%s eye %.3f%s view %.3f..%.1f x %.3f..%.3f", i++, g.draws, g.ps, g.vs, g.particle ? " (particle)" : "",
+                g.blend ? "" : "OFF ", g.src, g.dst, g.tex, info, h, IsFlareTex(h) ? " LENS FLARE" : "", g.dEye, g.dEye < 0.05f ? " AT CAMERA" : "",
+                g.zn, g.zf, g.oxMin, g.oxMax);
+            if (g.zf > 0.f && g.zf < 50.f) Log("      piece x %.3f..%.3f (%d of %d from their vertices)", g.cxMin, g.cxMax, g.boxes, g.draws);
             if (g.dEye < 1.f)
                 for (int r = 0; r < 8; ++r) Log("      c%-2d %10.4f %10.4f %10.4f %10.4f", r < 7 ? r : 15, g.c[r][0], g.c[r][1], g.c[r][2], g.c[r][3]);
         }
@@ -802,7 +910,7 @@ struct FxTest {
         if (!s_fxTest) return;
         if (s_fxTest == 9) { skip = s_curInfo.hash == 0x9403e270u; return; }   // the BioDome lab's big teal light off
         if (s_fxTest == 11) return;   // the lab light with the game's reach (LabLight below)
-        if (s_fxTest == 12 || s_fxTest == 13) return;   // the Web Rush view (ScreenOverlay below)
+        if (s_fxTest >= 12 && s_fxTest <= 14) return;   // the Web Rush view and the HUD (ScreenOverlay, HudEdges below)
         uint32_t want = 0;
         if ((s_fxTest == 1 || s_fxTest == 4) && s_curInfo.ssaoBool >= 0) want |= 1u << s_curInfo.ssaoBool;
         if (s_fxTest == 2) want |= s_curInfo.sunShadowBools;
@@ -1121,10 +1229,52 @@ struct ScreenOverlay {
     }
     ~ScreenOverlay() { if (set) o_SetVSF(d, 0, s_vsC[0], 2); }
 };
+// HUD at the screen's edges (ultrawide). The game lays its HUD out for 16:9 and draws it as a small 3D scene with
+// its own camera (near 0.01, far 15.3; menus use far 100); on a wider screen it sits in the middle 16:9 part
+// (AspectFix gives the cameras the screen's real shape). Each HUD piece is drawn from its own anchor (the draw's
+// world origin): a piece whose anchor lies in the outer part of the 16:9 layout's width is moved out by the room at
+// that side of it (clip x plus that much of clip w), so the corner and side pieces sit at the screen's edges and
+// the pieces in the middle stay where they are.
+int g_hudEdgeDbg = -1;                     // debug: -1 setting, 0 off, 1 on
+float g_hudEdgeT = 0.35f;                  // pieces further out than this share of the 16:9 half width move
+static bool HudEdgesOn() { return g_hudEdgeDbg >= 0 ? g_hudEdgeDbg != 0 : g_cfg.hudEdges != 0; }
+// Text is drawn from vertex buffers the CPU cannot read back; a text draw goes where the last piece drawn from the
+// same place (the same world matrix: its box, its icon) went, this frame or the one before.
+struct WorldShift { uint32_t key; float sh; };
+static std::vector<WorldShift> s_wsNow, s_wsPrev;
+static void HudEdgesPresent() { s_wsPrev.swap(s_wsNow); s_wsNow.clear(); }
+static bool WorldShiftFind(const std::vector<WorldShift>& v, uint32_t k, float* sh) {
+    for (auto it = v.rbegin(); it != v.rend(); ++it) if (it->key == k) { *sh = it->sh; return true; }
+    return false;
+}
+struct HudEdges {
+    IDirect3DDevice9* d; bool set = false;
+    explicit HudEdges(IDirect3DDevice9* dev) : d(dev) {
+        if (s_fxTest == 14 || !HudEdgesOn()) return;
+        float a = CameraShape();
+        if (!(a > 16.f / 9.f * 1.005f)) return;
+        float zn, zf, ox;
+        if (!ViewNearFar(&zn, &zf) || zf < 10.f || zf > 20.f || zn > 0.05f) return;   // the HUD and loading camera only
+        float s = 16.f / 9.f / a;                          // share of the screen's width the 16:9 layout covers
+        auto rule = [&](float x) {                         // the middle stays; pieces the game already put at an edge too
+            return fabsf(x) <= g_hudEdgeT * s || fabsf(x) > s * 1.02f ? 0.f : (x > 0.f ? 1.f : -1.f) * (1.f - s);
+        };
+        uint32_t wk = Fnv(s_vsC[4], 48);
+        bool box; float sh;
+        if (!PieceNdcX(d, &ox, &box)) return;
+        if (box) { sh = rule(ox); if (s_wsNow.size() < 256) s_wsNow.push_back({wk, sh}); }
+        else if (!WorldShiftFind(s_wsNow, wk, &sh) && !WorldShiftFind(s_wsPrev, wk, &sh)) sh = rule(ox);
+        if (sh == 0.f) return;
+        float r[4];
+        for (int i = 0; i < 4; ++i) r[i] = s_vsC[0][i] + sh * s_vsC[3][i];
+        o_SetVSF(d, 0, r, 1); set = true;
+    }
+    ~HudEdges() { if (set) o_SetVSF(d, 0, s_vsC[0], 1); }
+};
 static void BiasForDraw(IDirect3DDevice9* d);
-static HRESULT WINAPI Hk_DrawP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, UINT b) { NoteDraw(); BiasForDraw(d); ShadowLogDraw(); LightLogDraw(d); FlareLogDraw(); if (FlareSkip()) return D3D_OK; ShadowJit j(d); EdgeGuard eg(d); LabLight ll(d); ScreenOverlay so(d); BokehOff g(d); FxTest x(d); if (x.skip || so.skip) return D3D_OK; HRESULT hr = o_DrawP(d, t, a, b); LightDumpAfter(d, [&] { o_DrawP(d, t, a, b); }); return hr; }
-static HRESULT WINAPI Hk_DrawIP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, INT a, UINT b, UINT c, UINT e, UINT f) { NoteDraw(); BiasForDraw(d); ShadowLogDraw(); LightLogDraw(d); FlareLogDraw(); if (FlareSkip()) return D3D_OK; ShadowJit j(d); EdgeGuard eg(d); LabLight ll(d); ScreenOverlay so(d); BokehOff g(d); FxTest x(d); if (x.skip || so.skip) return D3D_OK; HRESULT hr = o_DrawIP(d, t, a, b, c, e, f); LightDumpAfter(d, [&] { o_DrawIP(d, t, a, b, c, e, f); }); return hr; }
-static HRESULT WINAPI Hk_DrawPUP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, const void* b, UINT c) { NoteDraw(); BiasForDraw(d); ShadowLogDraw(); LightLogDraw(d); FlareLogDraw(); if (FlareSkip()) return D3D_OK; ShadowJit j(d); EdgeGuard eg(d); LabLight ll(d); ScreenOverlay so(d); BokehOff g(d); FxTest x(d); if (x.skip || so.skip) return D3D_OK; HRESULT hr = o_DrawPUP(d, t, a, b, c); LightDumpAfter(d, [&] { o_DrawPUP(d, t, a, b, c); }); return hr; }
+static HRESULT WINAPI Hk_DrawP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, UINT b) { s_dv = {1, a, PrimVerts(t, b), nullptr, 0}; NoteDraw(); BiasForDraw(d); ShadowLogDraw(); LightLogDraw(d); FlareLogDraw(d); if (FlareSkip()) return D3D_OK; ShadowJit j(d); EdgeGuard eg(d); LabLight ll(d); ScreenOverlay so(d); HudEdges he(d); BokehOff g(d); FxTest x(d); if (x.skip || so.skip) return D3D_OK; HRESULT hr = o_DrawP(d, t, a, b); LightDumpAfter(d, [&] { o_DrawP(d, t, a, b); }); return hr; }
+static HRESULT WINAPI Hk_DrawIP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, INT a, UINT b, UINT c, UINT e, UINT f) { s_dv = {2, (UINT)(a + (INT)b), c, nullptr, 0}; NoteDraw(); BiasForDraw(d); ShadowLogDraw(); LightLogDraw(d); FlareLogDraw(d); if (FlareSkip()) return D3D_OK; ShadowJit j(d); EdgeGuard eg(d); LabLight ll(d); ScreenOverlay so(d); HudEdges he(d); BokehOff g(d); FxTest x(d); if (x.skip || so.skip) return D3D_OK; HRESULT hr = o_DrawIP(d, t, a, b, c, e, f); LightDumpAfter(d, [&] { o_DrawIP(d, t, a, b, c, e, f); }); return hr; }
+static HRESULT WINAPI Hk_DrawPUP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, const void* b, UINT c) { s_dv = {3, 0, PrimVerts(t, a), b, c}; NoteDraw(); BiasForDraw(d); ShadowLogDraw(); LightLogDraw(d); FlareLogDraw(d); if (FlareSkip()) return D3D_OK; ShadowJit j(d); EdgeGuard eg(d); LabLight ll(d); ScreenOverlay so(d); HudEdges he(d); BokehOff g(d); FxTest x(d); if (x.skip || so.skip) return D3D_OK; HRESULT hr = o_DrawPUP(d, t, a, b, c); LightDumpAfter(d, [&] { o_DrawPUP(d, t, a, b, c); }); return hr; }
 static DWORD ScaleBias(DWORD v, bool slope, bool skinned);
 static bool s_biasSkinned = false;          // the slope bias last sent was the characters' amount
 static HRESULT WINAPI Hk_SetRS(IDirect3DDevice9* d, D3DRENDERSTATETYPE s, DWORD v) {

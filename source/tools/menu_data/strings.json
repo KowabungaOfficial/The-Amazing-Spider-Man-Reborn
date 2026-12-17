@@ -782,5 +782,13 @@
   "it": "32:9",
   "ru": "32:9",
   "es": "32:9"
+ },
+ "ASMR_HUD_EDGES": {
+  "en": "HUD AT SCREEN EDGES",
+  "fr": "ATH AUX BORDS DE L'ÉCRAN",
+  "de": "HUD AM BILDSCHIRMRAND",
+  "it": "HUD AI BORDI DELLO SCHERMO",
+  "ru": "HUD ПО КРАЯМ ЭКРАНА",
+  "es": "HUD EN LOS BORDES"
  }
 }
