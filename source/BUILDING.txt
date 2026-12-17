@@ -517,5 +517,13 @@ Design notes
     - Debug: dbgPadTest=1 lets Ctrl+Shift+1 / 2 / 3 plug in a DualSense, a
       Switch Pro or an Xbox-style pad made in SDL (Ctrl+Shift+0 unplugs);
       the debug pad keys (N, M, Y, H, U, O, G, T, I/K/J/L, 1-4) press its
-      buttons, and these keys, Ctrl, Shift and 0-3 are hidden from the game.
-      dbgPadStyle=1/2/3 forces Xbox / PlayStation / Nintendo prompts.
+      buttons and 7 / 8 its triggers (SDL reads a virtual pad's trigger
+      over the axis' whole range: -32768 let go), and these keys, Ctrl,
+      Shift and 0-3 are hidden from the game. dbgPadStyle=1/2/3 forces Xbox /
+      PlayStation / Nintendo prompts.
+    - Debug: dbgLanguage sets the game's text language before the engine
+      reads it (HKCU\Software\Activision\ASM\Install, Language, the
+      launcher's values: 1 English, 2 French, 3 Italian, 4 German, 5
+      Spanish, 7 Russian; -1 removes it). The log says what it was. The new
+      rows were checked in all six; labels longer than about 22 letters run
+      into the row's left arrow.
