@@ -1,5 +1,5 @@
-Amazing Spider-Man Reborn 1.11
-==============================
+Amazing Spider-Man Reborn 1.11.1
+================================
 
 Modern PC fixes and options for The Amazing Spider-Man (2012, Beenox).
 
@@ -8,6 +8,18 @@ All settings are in the game: press F1, or Back + Start on a controller
 keyboard or mouse. The video and graphics settings are also in the game's
 own Settings menu, in new tabs (VIDEO, GRAPHICS and CONTROLLER), in all six
 of the game's languages.
+
+
+NEW IN 1.11.1
+-------------
+- CONTROLLER tab: three row names were too long for their row in German,
+  Italian and Spanish and ran into the row's left arrow. They are shorter
+  now (AUSWEICHEN / AKTION, COLPO / PRESA, DISPARO / ATRAPAR). The tab was
+  checked in all six languages.
+- Checked for 1.11.1: a trigger given another button's job, and a button
+  given a trigger's job, work in play (with Jump on RT, RT jumped and
+  chose menu items; with Web-Swing on A, A web-swung, and the game's own
+  Jump prompt showed RT).
 
 
 NEW IN 1.11
