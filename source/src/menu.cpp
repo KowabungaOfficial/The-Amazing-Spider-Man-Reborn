@@ -508,6 +508,10 @@ static void TabFixes() {
     Check("Physics at the frame rate", &g_cfg.physSync,
           "The game steps physics in fixed 1/60 s steps, so above 60 FPS physics objects moved only on some frames. "
           "With this on it steps once per frame (still 60 Hz below 60 FPS). Turning it on takes a restart if it was off at start.");
+    Check("Game logic at the frame rate", &g_cfg.tickSync,
+          "The game runs its logic (Spider-Man's moves, the web swing, enemies, what the camera follows) in fixed 1/60 s ticks, so "
+          "above 60 FPS Spider-Man moved only on every other frame, which showed as stutter while swinging. With this on it ticks "
+          "once per frame (still 60 Hz below 60 FPS). Applies at once.");
     Check("Smooth cutscenes", &g_cfg.smoothCutscenes,
           "Cutscenes take their timing from their soundtrack, which the game reads in whole milliseconds, so the picture moved in "
           "uneven steps and now and then stood still for a frame. With this on they move by the frame time and are steered "

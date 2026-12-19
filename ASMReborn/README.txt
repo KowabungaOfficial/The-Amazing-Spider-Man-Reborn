@@ -1,4 +1,4 @@
-Amazing Spider-Man Reborn 1.13
+Amazing Spider-Man Reborn 1.14
 ==============================
 
 Modern PC fixes and options for The Amazing Spider-Man (2012, Beenox).
@@ -8,6 +8,43 @@ All settings are in the game: press F1, or Back + Start on a controller
 keyboard or mouse. The video and graphics settings are also in the game's
 own Settings menu, in new tabs (CONTROLLER, VIDEO and GRAPHICS), in all six
 of the game's languages.
+
+
+NEW IN 1.14
+-----------
+- Smoother movement above 60 FPS, most of all when running and swinging
+  through the city. The game runs its logic (Spider-Man's moves, the web
+  swing, enemies, what the camera follows) in fixed 1/60 s ticks, so at
+  120 FPS it moved on every other frame only: recorded while swinging,
+  Spider-Man stood still on 47% of the frames, and the camera stepped
+  unevenly with him. The logic now ticks once per frame, at the frame's
+  own length (still 60 times a second below 60 FPS). Recorded again: 1%
+  of the frames, the camera moves evenly, and the game speed is the same
+  (running 7.0 m/s, swinging up to 60 m/s, as before). Setting: F1 >
+  Fixes > Game logic at the frame rate (on, applies at once).
+- GOD RAYS OFF now turns the god rays off. The game drew them whatever
+  the setting said; it also applies at once now (no restart).
+- Less work for the graphics card:
+    - with depth of field off, the depth of field's blur passes are no
+      longer drawn (the game drew them every frame and threw the result
+      away): about 0.4 ms of a 4K frame
+    - with TAA or Temporal SMAA, the game's own FXAA is no longer drawn
+      under them (the game draws it in the city): about 0.35 ms of a 4K
+      frame, and TAA works on the picture as it is instead of a blurred
+      one
+    - with FXAA, the city's picture is no longer smoothed twice
+  Measured at 4K in the city (depth of field off, TAA): those passes took
+  about 0.8 ms of the 6.3 ms the graphics card spent on each frame.
+- No more hitch when a button prompt first shows: the prompt pictures for
+  your pad are made in the background (that took 13 to 22 ms in one
+  frame). Until one is ready the prompt shows the last one made.
+- Less work on the CPU when the game loads textures (only textures the
+  size of the lens flares are checked now).
+- Checked in the city for 1.14, with every graphics setting at its
+  highest and at its lowest: bloom, motion blur, depth of field,
+  particles, shadow quality and shadow resolution all change what the
+  game draws there. AMBIENT OCCLUSION does not: the game never draws its
+  ambient occlusion in the open city, whatever the setting.
 
 
 NEW IN 1.13
@@ -491,6 +528,10 @@ Frame rate and camera
     steps without smoothing between them, so above 60 FPS physics objects
     moved only on some frames. The physics now steps once per frame (and
     still at 60 Hz when the frame rate drops below 60)
+  - Game logic at the frame rate (1.14): the game ticks its logic in fixed
+    1/60 s steps too, so above 60 FPS Spider-Man and the camera moved only
+    on some frames. The logic now ticks once per frame, at the frame's own
+    length (and at 60 Hz below 60 FPS)
   - Field of view from 50 to 120 degrees (horizontal), applied instantly.
     It widens the world and cutscene camera only: menus, loading screens
     and the HUD, which the game draws as small 3D scenes, keep their size

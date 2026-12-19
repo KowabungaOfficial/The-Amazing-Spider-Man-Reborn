@@ -190,7 +190,7 @@ static const Item kGraphics[] = {
     {"ASMR_AO", [](Choice* c) { C(c[0], 0, "ASMR_OFF"); C(c[1], 1, "ASMR_LOW"); C(c[2], 3, "ASMR_HIGH"); return 3; },
         [] { return g_cfg.ssao; }, [](int v) { g_cfg.ssao = v; return Custom(); }},
     {"ASMR_LIGHT_SHAFTS", LowMedHigh, [] { return g_cfg.lightShafts; }, [](int v) { g_cfg.lightShafts = v; return Custom(); }},
-    {"ASMR_GOD_RAYS", OnOff, [] { return g_cfg.godRays; }, [](int v) { g_cfg.godRays = v; return Custom(); }},
+    {"ASMR_GOD_RAYS", OnOff, [] { return g_cfg.godRays; }, [](int v) { g_cfg.godRays = v; Custom(); return false; }},   // applies at once (shaders.cpp)
     {"ASMR_PARTICLES", LowMedHigh, [] { return g_cfg.particles; }, [](int v) { g_cfg.particles = v; return Custom(); }},
     // DRAW DISTANCE is not offered: the PC game never reads it (the launcher's QualitySettings bits 0x30000
     // have no reader in Game.exe or GameLogic.dll), so the row would change nothing.

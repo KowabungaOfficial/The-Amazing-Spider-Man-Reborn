@@ -333,6 +333,68 @@ Design notes
       accumulator (strict "acc > step"). Its four reads of the shared 1/60
       constant 0x869ffc (operands at 0x56c3f2, 0x56c47a, 0x56c4c9, 0x56c4e8)
       point at the mod's step instead: min(frame time x 0.99999, 1/60)
+    - game logic ticks (1.14, patches.cpp TickFrame / InstallTickSync,
+      tickSync=1): the world object (Game.exe 0xABC200, ticked by 0x5e8bb0
+      from 0x4d8cc0) runs its logic in fixed steps: +0x788 the tick length
+      (1/60, set by 0x531910 at 0x531bb1), +0x78c at most 6 ticks a frame,
+      +0x790 ticks this frame, +0x794 the tick counter, +0x79c the
+      accumulator (real, unscaled time; strict "acc > step", loop at
+      0x5e8dc0 calling 0x494de0). Each frame the tick length becomes
+      min(frame time x 0.999999, 1/60) (only while it holds 1/60 or the
+      mod's last value; data only, applies live). At 120 fps that was a tick
+      every other frame: Spider-Man's drawn position moved 0.26 m, 0,
+      0.23 m, 0... while swinging (speed probe kind 6, the skinned draw
+      nearest the eye; kind 7 the tick counter, length, accumulator and
+      count). After: one tick a frame, still frames 47% -> 1%, camera step
+      ratio while swinging p5/p95 0.05/1.79 -> 0.97/1.12; running speed
+      7.0 m/s and swing top speed 60 m/s unchanged. Two per-frame "repeat
+      count times at 1/60" functions read the shared constant 0x869ffc
+      (0x435ec0: operands at 0x435f87, 0x435fe4; 0x5c3bc0: 0x5c3bed,
+      0x5c3c17). Pointing those at the tick length (tickSync=2, test only)
+      made no measurable difference, and once the game quit two minutes in
+      with ExitProcess from 0x8000DEAD (its protection; 0x5c421a in the next
+      function is the shadow patch that ended it at start-up in 1.08), so
+      that code is left as shipped
+    - god rays (1.14, shaders.cpp): the game's quality flag 0x40000 does not
+      stop them. Their passes (PostFXGodRayDepthMask, ...Brighten,
+      ...RadialBlur: pixel shaders with kf4MaskParam / kf4BrightenColor /
+      kf4RadialParam0) are skipped with godRays=0; the final mix
+      (PostFXMain) is drawn with bGodRays off, and the separate apply pass
+      (PostFXGodRayApply, GodRayT) gets a 1x1 clear texture. Applies live
+    - passes left out (1.14, shaders.cpp BokehSkip): with dof=0 the final
+      mix has bBokeh off, which never reads BokehT, so the bokeh passes are
+      skipped: from PostFXBokehMask (vDOFFocalPlanes + DepthT, no bBokeh) on,
+      every bokeh pass (MaskExpand: MaskT + vTexelOffset; Near/FarSource:
+      ColorT + MaskT; Blur: kf4CoCConst; Blend: Far/NearBokehT) and the
+      plain s0-only passes (PostFXDown2x2, PostFXGaussian3x3) between the
+      mask and the first colour pass; any other pixel shader ends the run.
+      0.4 ms of a 4K frame. The game draws its FXAA pass (PostFXFXAA) in the
+      city (bit 0x40000 of the render command's flags): with TAA and
+      Temporal SMAA (which run before the HUD) it is now a plain copy
+      (AaRun mode 0, 0.03 ms instead of 0.39 ms), with FXAA the mod's FXAA
+      is drawn there (it was the game's FXAA plus the mod's again)
+    - not drawn in the city: the game's SSAO (PostFXSSAO, shader objects
+      0xa89a90 high / 0xa89a94 low, drawn by 0x4fe660 from 0x40ad10) runs
+      only when bit 0x10000 of the render command's flags ([cmd+0x10], read
+      at 0x41c2b1), the quality flags 0x180000 and byte 0xa86a44 & 0x11 are
+      set; the city's commands lack bit 0x10000, so AMBIENT OCCLUSION has no
+      effect there (not changed)
+    - button pictures (1.14, buttons.cpp): pasting and the mip levels are done
+      on one worker thread (Job, Build); the render thread only uploads
+      (CreateTexture + LockRect) when a job is done and meanwhile shows the
+      newest finished copy of that font and style, or the game's own
+    - texture hashing (1.14): only managed textures of the lens flares' sizes
+      (256x32/256, 128x16/128, 64x8/64) are hashed (all up to 512x512 with
+      dbgFxKeys or dbgPerf=2)
+    - performance probe (1.14, perf.cpp, dbgPerf=1): per frame the time in
+      the mod at draws, the draw calls, binds, texture and buffer creates and
+      locks, shader creates, Present and frame pacing; hitches (over 12 ms
+      and 1.8x the usual) and 5 s summaries in the log. F11 records one
+      frame's GPU profile: a timestamp query at every change of render target
+      0 and around the mod's own passes, with each pass's size, format, draws
+      and first pixel shaders (names: FNV-1a of the shaders embedded in
+      Game.exe). F10 draws the passes the mod leaves out again, F12 toggles
+      god rays. dxvkHud=2: the longer DXVK HUD
     - cutscene FOV lock (cutscene.cpp): GameLogic's CutscenePlayer objects
       (vtable 0x1047b8c4, events 0x10124210, destructor 0x10121640; state
       byte in a 12-byte record at +0x10 or [+0x10]+12*[+0x0f], 3 = playing;

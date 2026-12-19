@@ -55,7 +55,8 @@ static void LoadReal() {
         SetEnvironmentVariableW(L"DXVK_CONFIG_FILE", conf.c_str());
         SetEnvironmentVariableW(L"DXVK_LOG_PATH", logs.c_str());
         SetEnvironmentVariableW(L"DXVK_LOG_LEVEL", L"warn");
-        if (g_cfg.dxvkHud) SetEnvironmentVariableW(L"DXVK_HUD", L"devinfo,fps,frametimes,gpuload,memory,api");
+        if (g_cfg.dxvkHud) SetEnvironmentVariableW(L"DXVK_HUD", g_cfg.dxvkHud == 2 ? L"fps,frametimes,gpuload,memory,allocations,drawcalls,submissions,pipelines,compiler"
+                                                                              : L"devinfo,fps,frametimes,gpuload,memory,api");
         std::wstring p = g_modDir + L"dxvk\\d3d9.dll";
         s_real = LoadLibraryW(p.c_str());
         if (s_real) {
@@ -333,6 +334,7 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, LPVOID) {
     RunDisplayModeLatch();
     RemoveDebugFiles();
     IntroFilesApply(g_cfg.skipIntros != 0);
+    PerfInit();
     RegistryApply();        // must happen before the engine reads HKCU\Software\Activision\ASM
     Log("Settings: %dx%d @%dHz mode=%d vsync=%d renderer=%s fpsCap=%d fov=%.1f",
         g_cfg.width, g_cfg.height, g_cfg.refresh, g_cfg.displayMode, g_cfg.vsync,

@@ -13,6 +13,7 @@
 // the game's own glyph table and texts are as they were.
 #include "common.h"
 #include <vector>
+#include <algorithm>
 #include <math.h>
 
 namespace {
@@ -178,33 +179,35 @@ bool Prepare(int font) {
 
 // The copy of a font for a style and the buttons' jobs: each button glyph gets the picture of the pad's button
 // that does that button's job now (map, input.cpp PadMap), in the pad's style; then the smaller levels are made
-// (colour weighted by alpha, as the edges of glyphs are see-through).
-IDirect3DTexture9* Make(IDirect3DDevice9* d, int font, int style, const int* map, UINT levels) {
-    const FontKind& fk = kFonts[font];
-    if (!Prepare(font)) return nullptr;
-    std::vector<uint8_t> img = s_base[font];
-    int pasted = 0;
+// (colour weighted by alpha, as the edges of glyphs are see-through). This takes 10 to 20 ms, so it is done on a
+// thread of its own (one copy at a time) and the finished levels are put in a texture on the render thread; until
+// then the font shows the copy used last (or the game's own pictures), for a frame or two. Made on the render thread
+// it was a hitch the first time a prompt showed after a pad was plugged in.
+struct Job { int font, style; uint64_t key; int map[PAD_MAPPED]; UINT levels; std::vector<std::vector<uint8_t>> lv; int pasted = 0; volatile LONG state = 0; };
+std::vector<Job*> s_jobs;                    // 0 waiting, 1 being made, 2 made, 3 failed (under the lock)
+HANDLE s_wake = nullptr;
+void Build(Job* jb) {
+    const FontKind& fk = kFonts[jb->font];
+    if (!Prepare(jb->font)) { jb->state = 3; return; }
+    std::vector<uint8_t> img = s_base[jb->font];
     for (int k = 0; k < kSlots; ++k) {
         int btn = k < PAD_MAPPED ? k : k >= 10 ? k - 10 : -1;     // the game's button this glyph stands for
-        int from = btn < 0 ? k : map[btn];                       // the pad's button that does its job
+        int from = btn < 0 ? k : jb->map[btn];                   // the pad's button that does its job
         int src = k < 10 ? from : from < 4 ? 10 + from : from;   // grey glyph: the grey picture (face buttons only)
         bool grey = k >= 10 && from >= 4;
-        if (style == 0 && src == k) continue;                    // the game's own picture stays
-        const Pic& pic = s_pic[style][font][src].w ? s_pic[style][font][src] : s_pic[0][font][src];
-        Paste(img, font, k, pic, grey);
-        ++pasted;
+        if (jb->style == 0 && src == k) continue;                // the game's own picture stays
+        const Pic& pic = s_pic[jb->style][jb->font][src].w ? s_pic[jb->style][jb->font][src] : s_pic[0][jb->font][src];
+        Paste(img, jb->font, k, pic, grey);
+        ++jb->pasted;
     }
-    IDirect3DTexture9* t = nullptr;
-    if (FAILED(d->CreateTexture(fk.w, fk.h, levels, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &t, nullptr)) || !t) return nullptr;
-    UINT w = fk.w, h = fk.h;
+    UINT w = fk.w, h = fk.h, n = 0, full = 1;
+    for (UINT a = w, b = h; a > 1 || b > 1; a = a > 1 ? a / 2 : 1, b = b > 1 ? b / 2 : 1) ++full;
+    n = jb->levels == 0 || jb->levels > full ? full : jb->levels;
     std::vector<uint8_t> cur, next;
     cur.swap(img);
-    for (UINT lv = 0; lv < t->GetLevelCount(); ++lv) {
-        D3DLOCKED_RECT r;
-        if (SUCCEEDED(t->LockRect(lv, &r, nullptr, 0))) {
-            for (UINT y = 0; y < h; ++y) memcpy((uint8_t*)r.pBits + (size_t)y * r.Pitch, &cur[(size_t)y * w * 4], (size_t)w * 4);
-            t->UnlockRect(lv);
-        }
+    for (UINT lv = 0; lv < n; ++lv) {
+        jb->lv.push_back(cur);
+        if (lv + 1 == n) break;
         UINT nw = w > 1 ? w / 2 : 1, nh = h > 1 ? h / 2 : 1;
         next.assign((size_t)nw * nh * 4, 0);
         for (UINT y = 0; y < nh; ++y)
@@ -222,10 +225,38 @@ IDirect3DTexture9* Make(IDirect3DDevice9* d, int font, int style, const int* map
             }
         cur.swap(next); w = nw; h = nh;
     }
+    jb->state = 2;
+}
+DWORD WINAPI Worker(void*) {
+    for (;;) {
+        WaitForSingleObject(s_wake, INFINITE);
+        for (;;) {
+            Job* jb = nullptr;
+            Lock();
+            for (Job* j : s_jobs) if (j->state == 0) { jb = j; j->state = 1; break; }
+            Unlock();
+            if (!jb) break;
+            Build(jb);
+        }
+    }
+}
+IDirect3DTexture9* Upload(IDirect3DDevice9* d, Job* jb) {
+    const FontKind& fk = kFonts[jb->font];
+    IDirect3DTexture9* t = nullptr;
+    if (jb->lv.empty() || FAILED(d->CreateTexture(fk.w, fk.h, (UINT)jb->lv.size(), 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &t, nullptr)) || !t) return nullptr;
+    UINT w = fk.w, h = fk.h;
+    for (UINT lv = 0; lv < t->GetLevelCount() && lv < jb->lv.size(); ++lv) {
+        D3DLOCKED_RECT r;
+        if (SUCCEEDED(t->LockRect(lv, &r, nullptr, 0))) {
+            for (UINT y = 0; y < h; ++y) memcpy((uint8_t*)r.pBits + (size_t)y * r.Pitch, &jb->lv[lv][(size_t)y * w * 4], (size_t)w * 4);
+            t->UnlockRect(lv);
+        }
+        w = w > 1 ? w / 2 : 1; h = h > 1 ? h / 2 : 1;
+    }
     char jobs[PAD_MAPPED * 2 + 1] = {};
-    for (int i = 0; i < PAD_MAPPED; ++i) { jobs[2 * i] = (char)('0' + map[i]); jobs[2 * i + 1] = i + 1 < PAD_MAPPED ? ',' : 0; }
-    Log("Button prompts: %s pictures made for the %s font (%d glyphs; buttons %s)", style == 1 ? "PlayStation" : style == 2 ? "Nintendo" : "Xbox",
-        font ? "title" : "text", pasted, jobs);
+    for (int i = 0; i < PAD_MAPPED; ++i) { jobs[2 * i] = (char)('0' + jb->map[i]); jobs[2 * i + 1] = i + 1 < PAD_MAPPED ? ',' : 0; }
+    Log("Button prompts: %s pictures made for the %s font (%d glyphs; buttons %s)", jb->style == 1 ? "PlayStation" : jb->style == 2 ? "Nintendo" : "Xbox",
+        jb->font ? "title" : "text", jb->pasted, jobs);
     return t;
 }
 }  // namespace
@@ -313,9 +344,24 @@ IDirect3DBaseTexture9* ButtonsSwap(IDirect3DDevice9* d, IDirect3DBaseTexture9* t
         Made* hit = nullptr;
         for (auto& m : s_made) if (m.font == kn.font && m.style == style && m.key == key) { hit = &m; break; }
         if (!hit) {
-            int map[PAD_MAPPED]; PadMap(map);
-            IDirect3DTexture9* made = Make(d, kn.font, style, map, kn.levels);
-            if (!made) break;
+            Job* jb = nullptr;
+            for (Job* j : s_jobs) if (j->font == kn.font && j->style == style && j->key == key) { jb = j; break; }
+            if (!jb) {
+                jb = new Job();
+                jb->font = kn.font; jb->style = style; jb->key = key; jb->levels = kn.levels; PadMap(jb->map);
+                s_jobs.push_back(jb);
+                if (!s_wake) { s_wake = CreateEventW(nullptr, FALSE, FALSE, nullptr); CreateThread(nullptr, 0, Worker, nullptr, 0, nullptr); }
+                SetEvent(s_wake);
+            }
+            IDirect3DTexture9* made = jb->state == 2 ? Upload(d, jb) : nullptr;
+            if (jb->state >= 2) { s_jobs.erase(std::find(s_jobs.begin(), s_jobs.end(), jb)); delete jb; }
+            if (!made) {
+                // not made yet: the copy used last for this font, if it is of the same style
+                Made* last = nullptr;
+                for (auto& m : s_made) if (m.font == kn.font && m.style == style && (!last || (int)(m.used - last->used) > 0)) last = &m;
+                if (last) out = last->tex;
+                break;
+            }
             // a few copies per font are kept (changing the buttons in the menu makes one each time): the one used
             // longest ago goes
             int n = 0; size_t old = SIZE_MAX;

@@ -97,8 +97,9 @@ Features
   setting in the game's VIDEO tab (Auto, 5:4, 4:3, 16:10, 16:9, 21:9, 32:9). Fullscreen at any refresh rate,
   borderless window or windowed.
 - **Frame rate:** the 60 fps cap is gone (30 to 500 fps, or your refresh rate). The engine is given the real frame
-  time and its physics steps once per frame, so the game speed stays right; checked by recording the opening Oscorp
-  sequence at 60 and 120 fps.
+  time, and its physics and its game logic (Spider-Man, the web swing, the camera) step once per frame instead of in
+  fixed 1/60 s steps, so movement is smooth at 120 fps and above and the game speed stays right; checked by recording
+  the opening Oscorp sequence at 60 and 120 fps, and swinging through the city.
 - **Field of view:** 50 to 120 degrees, applied instantly, also after going back to the main menu. Cutscene FOV lock
   (on by default) keeps the game's own framing in story cutscenes.
 - **Camera:** auto-centering (the camera turning back behind Spider-Man as he runs) Off, Slow (half the game's speed,
@@ -139,8 +140,9 @@ Features
   of light past the edge of a door frame (the BIOLAB doors in Oscorp), and the BioDome lab's light no longer shines
   through the walls into the corridors around the lab (with the robot's shadow moving in it).
 - **Graphics options in the game's own menu:** every launcher option, the presets, and beyond: 16x texture filtering,
-  sharper level of detail, a lens flare switch (the streak lines and star flares on lights). Depth of field off now
-  really is off, and bloom, depth of field and heat haze switch instantly.
+  sharper level of detail, a lens flare switch (the streak lines and star flares on lights). Depth of field off and god
+  rays off now really are off (and their passes are not drawn at all), and bloom, depth of field, god rays and heat haze
+  switch instantly.
 - **Post-processing:** looks (Clean, Vivid, Cinematic, Comic Book, Noir, Golden Hour, Night City),
   bloom, exposure, color controls, tone curves, vignette and chromatic aberration (each with an on/off switch), film
   grain, with a before/after split view.

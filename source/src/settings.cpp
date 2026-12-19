@@ -12,7 +12,7 @@ struct Field { const char* section; const char* key; char type; size_t off; };
 static const Field kFields[] = {
     FI("Display", renderer), FI("Display", width), FI("Display", height), FI("Display", refresh),
     FI("Display", displayMode), FI("Display", renderScale), FI("Display", vsync), FI("Display", aspect),
-    FI("FrameRate", fpsCap), FI("FrameRate", showFps), FI("FrameRate", highPrioTimer), FI("FrameRate", steadyTime), FI("FrameRate", physSync), FI("FrameRate", smoothCutscenes), FI("FrameRate", lipSyncMs), FI("Display", aspectFix), FI("Display", fovLockCutscenes),
+    FI("FrameRate", fpsCap), FI("FrameRate", showFps), FI("FrameRate", highPrioTimer), FI("FrameRate", steadyTime), FI("FrameRate", physSync), FI("FrameRate", tickSync), FI("FrameRate", smoothCutscenes), FI("FrameRate", lipSyncMs), FI("Display", aspectFix), FI("Display", fovLockCutscenes),
     FF("Camera", fov), FF("Camera", fovBaseV), FI("Camera", camCenter), FI("Camera", camCombatCenter), FI("Camera", camStandZoom),
     FI("Graphics", preset), FI("Graphics", aa), FI("Graphics", aniso), FI("Graphics", dof),
     FI("Graphics", motionBlur), FI("Graphics", bloom), FI("Graphics", heat), FI("Graphics", halo),
@@ -35,7 +35,7 @@ static const Field kFields[] = {
     FI("Controller", mapRB), FI("Controller", mapLT), FI("Controller", mapRT), FI("Controller", mapBack),
     FI("Fixes", skipIntros), FI("Fixes", skipLauncher), FI("Fixes", autoLaa), FI("Fixes", nativeRows), FI("Fixes", modeFilter), FI("Fixes", cpuThreads), FI("Fixes", dxvkHud),
     FI("Fixes", dxvkAniso), FI("Fixes", gpuNvidia), FF("Fixes", lodBias), FI("Fixes", frameLatency), FI("Fixes", firstRunDone),
-    FI("Debug", dbgNoInput), FI("Debug", dbgNoWindow), FI("Debug", dbgNoMisc), FI("Debug", dbgNoPatches), FI("Debug", dbgNoDiag), FI("Debug", dbgPassthrough), FI("Debug", dbgNoXinput), FI("Debug", dbgXinputDelay), FI("Debug", dbgNoFovWatch), FI("Debug", dbgNoVeh), FI("Debug", dbgNoDiagHooks), FI("Debug", dbgFovAll), FI("Debug", dbgFovMode), FI("Debug", dbgFovWatch), FI("Debug", dbgSpeedProbe), FI("Debug", dbgGfxProbe), FI("Debug", dbgCutsceneProbe), FI("Debug", dbgTaaKeys), FI("Debug", dbgVirtualPad), FI("Debug", dbgStallDump), FI("Debug", dbgShaderDump), FI("Debug", dbgLoadProbe), FI("Debug", dbgFxKeys), FI("Debug", dbgSaveProbe), FI("Debug", dbgPadTest), FI("Debug", dbgPadStyle), FI("Debug", dbgLanguage),
+    FI("Debug", dbgNoInput), FI("Debug", dbgNoWindow), FI("Debug", dbgNoMisc), FI("Debug", dbgNoPatches), FI("Debug", dbgNoDiag), FI("Debug", dbgPassthrough), FI("Debug", dbgNoXinput), FI("Debug", dbgXinputDelay), FI("Debug", dbgNoFovWatch), FI("Debug", dbgNoVeh), FI("Debug", dbgNoDiagHooks), FI("Debug", dbgFovAll), FI("Debug", dbgFovMode), FI("Debug", dbgFovWatch), FI("Debug", dbgSpeedProbe), FI("Debug", dbgGfxProbe), FI("Debug", dbgCutsceneProbe), FI("Debug", dbgTaaKeys), FI("Debug", dbgVirtualPad), FI("Debug", dbgStallDump), FI("Debug", dbgShaderDump), FI("Debug", dbgLoadProbe), FI("Debug", dbgFxKeys), FI("Debug", dbgSaveProbe), FI("Debug", dbgPadTest), FI("Debug", dbgPerf), FI("Debug", dbgPadStyle), FI("Debug", dbgLanguage),
 };
 
 static std::wstring IniPath() { return g_modDir + L"ASMReborn.ini"; }

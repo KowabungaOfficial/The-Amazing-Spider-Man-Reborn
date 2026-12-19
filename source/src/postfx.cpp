@@ -1402,11 +1402,19 @@ static void AaDevice(IDirect3DDevice9* dev) {
     s_smDev = dev;
 }
 
-// At the game's own FXAA draw (if it ever draws it): the chosen anti-aliasing instead, from the pass's texture
-// into its target, read and written the way the game's pass would. FXAA: the game's own pass.
+// At the game's own FXAA draw: the chosen anti-aliasing instead, from the pass's texture into its target, read and
+// written the way the game's pass would. The game draws its FXAA pass in the city. Every choice but the temporal ones is drawn there instead (FXAA too: it
+// used to leave the game's FXAA in and smooth again before the HUD). Temporal SMAA and TAA run before the HUD (on
+// the back buffer), so here the picture is only copied: the game's FXAA under them blurred the picture they work
+// on, and cost about 0.4 ms of a 4K frame.
+void GpuProfLabel(IDirect3DDevice9* d, const char* label);
 bool PostFxGameAa(IDirect3DDevice9* dev) {
     int mode = g_cfg.aaMode;
-    if (mode == 1 || mode == 7 || mode == 8 || mode < 0 || mode > 8 || s_smFailed) return false;
+    if (mode < 0 || mode > 8 || s_smFailed) return false;
+    extern bool g_keepUnused;
+    bool temporal = mode == 7 || mode == 8;
+    if (temporal && g_keepUnused) return false;
+    GpuProfLabel(dev, temporal ? "mod: a copy in place of the game's FXAA (TAA is before the HUD)" : "mod: anti-aliasing in the game's FXAA pass");
     AaDevice(dev);
     IDirect3DBaseTexture9* bt = nullptr;
     IDirect3DTexture9* src = nullptr;
@@ -1421,6 +1429,18 @@ bool PostFxGameAa(IDirect3DDevice9* dev) {
     DWORD srgbRead = FALSE, srgbWrite = FALSE;
     dev->GetSamplerState(0, D3DSAMP_SRGBTEXTURE, &srgbRead);
     dev->GetRenderState(D3DRS_SRGBWRITEENABLE, &srgbWrite);
+    {
+        static int n = 0;
+        if (n < 2 && src && rt) { ++n; Log("Anti-aliasing: the game's FXAA pass reads %ux%u fmt %d (sRGB %lu), writes %ux%u fmt %d (sRGB %lu)", sd.Width, sd.Height, (int)sd.Format, srgbRead, rd.Width, rd.Height, (int)rd.Format, srgbWrite); }
+    }
+    if (ok && temporal) {
+        ok = AaRun(dev, src, rt, 0, srgbRead, srgbWrite);
+        static int logged = 0;
+        if (ok && !logged) { logged = 1; Log("Anti-aliasing: %s runs before the HUD; the game's FXAA pass is a copy", AaName(mode)); }
+        if (src) src->Release();
+        if (rt) rt->Release();
+        return ok;
+    }
     if (ok) ok = AaRun(dev, src, rt, mode, srgbRead, srgbWrite);
     if (ok) {
         g_aaDone = true;
@@ -1551,6 +1571,7 @@ static void AaOnBackBuffer(IDirect3DDevice9* dev, IDirect3DSurface9* rt, const c
     int mode = g_cfg.aaMode;
     g_aaDone = true;
     if (mode <= 0 || mode > 8 || s_smFailed) return;
+    GpuProfLabel(dev, "mod: anti-aliasing on the back buffer (copy, then the chosen anti-aliasing)");
     static int lastMode = -1;
     if (mode != lastMode) { lastMode = mode; s_tsHistOk = s_tsHist2Ok = s_taaHistOk = false; s_taaMaskOn[0] = s_taaMaskOn[1] = false; }
     AaDevice(dev);
