@@ -122,6 +122,7 @@ static void InstallFrameRate() {
 // Once per presented frame: wait for the frame's time slot, then hand the real frame time to the engine.
 void FovFrame();
 static void PhysicsFrame(float dt);
+static void TickFrame(float dt);
 static void ProbePresent(float dtFed);
 static void ProbeOpen();
 // The renderer's RenderingFlags (Game.exe 0xa86288+0x94: 1 no depth of field, 2 no bloom, 4 no heat haze) are
@@ -185,7 +186,7 @@ void PatchesFrame() {
     // with the limiter as well only adds a second clock that is never exactly the display's, whose wait could
     // make a frame miss its refresh now and then. Measured with VSync alone: every frame the game makes is shown
     // exactly once, 8.19 to 8.48 ms apart at 120 Hz (1st to 99th percentile).
-    if (!(g_cfg.vsync && TargetFps() >= AutoFps())) PaceFrame();
+    if (!(g_cfg.vsync && TargetFps() >= AutoFps())) { PerfScope pp(PF_PACE); PaceFrame(); }
     LARGE_INTEGER now; QueryPerformanceCounter(&now);
     float dt = s_lastFrame ? (float)((double)(now.QuadPart - s_lastFrame) / (double)s_qpf.QuadPart) : 1.f / TargetFps();
     s_lastFrame = now.QuadPart;
@@ -208,6 +209,7 @@ void PatchesFrame() {
     }
     if (g_dbgFreeze) dt = 1e-5f;               // debug: everything stands still, the picture keeps being drawn
     PhysicsFrame(dt);
+    TickFrame(dt);
     *(volatile float*)(s_app + 0x3f0) = dt;    // frameTime option value
     *(volatile float*)(s_app + 0x1c) = dt;     // the timer's raw and clamped results, as Tick writes them
     *(volatile float*)(s_app + 0x20) = dt;
@@ -484,6 +486,15 @@ static void ProbePresent(float dtFed) {
     static double lastFlush = 0;
     if (r.t - lastFlush > 1.0) { lastFlush = r.t; EnterCriticalSection(&s_probeLock); fflush(s_probe); LeaveCriticalSection(&s_probeLock); }
 }
+// kind 6 (render thread, once a frame): the character drawn nearest the camera (a skinned draw's world origin,
+// m[0..2]) and the camera's position the draws were given (m[4..6]).
+void ProbeChar(const float* pos, const float* eye) {
+    if (!s_probe) return;
+    ProbeRec r = {};
+    r.kind = 6; r.t = ProbeNow(); r.frame = s_app ? *(volatile uint32_t*)(s_app + 0x3f4) : 0;
+    memcpy(r.m, pos, 12); memcpy(r.m + 4, eye, 12);
+    ProbeWrite(r);
+}
 static void ProbeOpen() {
     if (!g_cfg.dbgSpeedProbe || s_probe) return;
     InitializeCriticalSection(&s_probeLock);
@@ -589,6 +600,53 @@ static void InstallPhysics() {
     for (uint32_t a : ops) if (WriteMem((void*)(uintptr_t)a, &v, 4)) ++n;
     s_physPatched = n == 4;
     Log("Physics: one step per frame (%d of 4 places)", n);
+}
+
+// ------------------------------------------------------------------ game logic at the frame rate
+// The game's logic (Spider-Man's moves, the web swing, enemies, the camera's target...) runs in fixed ticks: the
+// game world (Game.exe 0xabc200) adds each frame's time to an accumulator (+0x79c) and runs a tick of +0x788 seconds
+// (1/60, set when the world starts) for each whole tick in it (at most +0x78c = 6), then tells every entity how far
+// it is into the next tick. At 120 FPS that is a tick every second frame: while swinging, Spider-Man (and the camera
+// that follows him) moved only on every other frame, exactly still in between, which shows as stutter at any
+// frame rate above 60 (measured with the speed probe: 0.26 m, 0, 0.23 m, 0, ...). With "game logic at the frame
+// rate" the tick's length is the frame's time (a hair shorter, so the accumulator ticks once every frame), never
+// longer than 1/60 s, so below 60 FPS nothing changes. Only the value at +0x788 changes (data). Two per-frame updates
+// repeat their work once per tick with the 1/60 constant (0x435ec0 and 0x5c3bc0, four reads of 0x869ffc); moving
+// those reads to the tick's length (tickSync=2, test only) changes code next to what Game.exe's protection checks,
+// and it ended the game once (ExitProcess from 0x8000DEAD two minutes in), so the code is left as shipped.
+static float s_tickStep = 1.f / 60.f;
+static bool s_tickPatched = false;
+static volatile float* const kTickLen = (volatile float*)0xabc988;
+static void TickFrame(float dt) {
+    if (s_tickPatched) {
+        bool on = g_cfg.tickSync != 0;
+        float want = on ? std::min(dt * 0.999999f, 1.f / 60.f) : 1.f / 60.f;   // a millionth short: a double tick every two hours at most
+        float cur = *kTickLen;
+        // only while the world's tick is the game's 1/60 or what the mod set last (the world sets it when it starts)
+        if (cur == 1.f / 60.f || cur == s_tickStep) { s_tickStep = want; *kTickLen = want; }
+    }
+    if (s_probe && Readable((const void*)kTickLen, 0x20)) {   // speed probe, kind 7: the world's tick count, tick length and accumulator
+        ProbeRec r = {};
+        r.kind = 7; r.t = ProbeNow(); r.frame = *(volatile uint32_t*)0xabc994; r.dt = *kTickLen;
+        r.m[0] = *(volatile float*)0xabc99c; r.m[1] = dt; r.m[2] = (float)*(volatile int*)0xabc990;
+        ProbeWrite(r);
+    }
+}
+static void InstallTickSync() {
+    if (!Readable((const void*)kTickLen, 0x20)) { Log("Game logic ticks: the world object is not where expected, left alone"); return; }
+    s_tickStep = 1.f / 60.f;
+    s_tickPatched = true;              // a setting change applies at once (TickFrame)
+    if (!g_cfg.tickSync) return;
+    int n = 0;
+    if (g_cfg.tickSync == 2) {   // test only: also the four 1/60 reads in Game.exe's code (its protection can end the game)
+        static const uint32_t ops[4] = {0x435f87, 0x435fe4, 0x5c3bed, 0x5c3c17};   // the address in "fld dword ptr [0x869ffc]"
+        bool ok = true;
+        for (uint32_t a : ops)
+            if (!Readable((void*)(uintptr_t)(a - 2), 6) || *(uint16_t*)(uintptr_t)(a - 2) != 0x05D9 || *(uint32_t*)(uintptr_t)a != 0x869ffc) ok = false;
+        uint32_t v = (uint32_t)(uintptr_t)&s_tickStep;
+        if (ok) for (uint32_t a : ops) if (WriteMem((void*)(uintptr_t)a, &v, 4)) ++n;
+    }
+    Log("Game logic: one tick per frame (the world's tick length; %d code reads moved)", n);
 }
 
 volatile bool g_dbgFreeze = false;
@@ -847,6 +905,7 @@ void PatchesInstall() {
     QueryPerformanceFrequency(&s_qpf);
     InstallShadowSize();
     InstallPhysics();
+    InstallTickSync();
     InstallFrameRate();
     InstallCutsceneClock();
     ProbeOpen();

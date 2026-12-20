@@ -16,7 +16,7 @@
 #include <vector>
 
 #define ASMR_NAME    "Amazing Spider-Man Reborn"
-#define ASMR_VERSION "1.13"
+#define ASMR_VERSION "1.14"
 
 // ---------------------------------------------------------------- logging
 void Log(const char* fmt, ...);
@@ -140,12 +140,13 @@ struct Settings {
     int   highPrioTimer = 1;
     int   steadyTime   = 1;    // give the game the frame period when frames come at a steady rate
     int   physSync     = 1;    // physics steps once per frame instead of at a fixed 60 Hz
+    int   tickSync     = 1;    // the game's logic (moves, web swing, camera target) ticks once per frame instead of at a fixed 60 Hz
     int   smoothCutscenes = 1; // cutscenes move by the frame time, kept in step with their soundtrack
     int   lipSyncMs = 10;      // with smoothCutscenes: the picture this many ms behind the soundtrack's position (the sound that much ahead)
     int   aspectFix    = 1;    // give the game the picture's real shape (ultrawide and other shapes)
     int   firstRunDone = 0;
     // debugging switches ([Debug] in the ini)
-    int   dbgNoInput = 0, dbgNoWindow = 0, dbgNoMisc = 0, dbgNoPatches = 0, dbgNoDiag = 0, dbgPassthrough = 0, dbgNoXinput = 0, dbgXinputDelay = 0, dbgNoFovWatch = 0, dbgNoVeh = 0, dbgNoDiagHooks = 0, dbgFovAll = 0, dbgFovMode = 0, dbgFovWatch = 0, dbgSpeedProbe = 0, dbgGfxProbe = 0, dbgCutsceneProbe = 0, dbgTaaKeys = 0, dbgVirtualPad = 0, dbgStallDump = 0, dbgShaderDump = 0, dbgLoadProbe = 0, dbgFxKeys = 0, dbgSaveProbe = 0, dbgPadTest = 0;
+    int   dbgNoInput = 0, dbgNoWindow = 0, dbgNoMisc = 0, dbgNoPatches = 0, dbgNoDiag = 0, dbgPassthrough = 0, dbgNoXinput = 0, dbgXinputDelay = 0, dbgNoFovWatch = 0, dbgNoVeh = 0, dbgNoDiagHooks = 0, dbgFovAll = 0, dbgFovMode = 0, dbgFovWatch = 0, dbgSpeedProbe = 0, dbgGfxProbe = 0, dbgCutsceneProbe = 0, dbgTaaKeys = 0, dbgVirtualPad = 0, dbgStallDump = 0, dbgShaderDump = 0, dbgLoadProbe = 0, dbgFxKeys = 0, dbgSaveProbe = 0, dbgPadTest = 0, dbgPerf = 0;
     int   dbgLanguage = 0;         // the game's language (HKCU\Software\Activision\ASM\Install, Language, as the launcher
                                    // sets it): 1 English, 2 French, 3 Italian, 4 German, 5 Spanish, 7 Russian; -1 removes
                                    // the value; 0 leaves it
@@ -299,3 +300,18 @@ extern bool g_restartPending;
 bool PostFxRender(IDirect3DDevice9* dev);
 void PostFxLost();
 extern std::string g_pfxError;
+
+// ---------------------------------------------------------------- perf probe (debug, dbgPerf=1; perf.cpp)
+enum PerfCat { PF_DRAWMOD, PF_DRAW, PF_BIND, PF_TEXCREATE, PF_TEXHASH, PF_SHADER, PF_PRESENT, PF_FRAMEWORK, PF_BUFLOCK, PF_TEXLOCK,
+               PF_BUFCREATE, PF_PACE, PF_N };
+extern volatile LONG g_perfOn;
+int64_t PerfNow();
+void PerfAdd(int cat, int64_t ticks, int64_t bytes = 0);
+struct PerfScope {
+    int c; int64_t t0, b;
+    explicit PerfScope(int cat, int64_t bytes = 0) : c(cat), t0(g_perfOn ? PerfNow() : 0), b(bytes) {}
+    ~PerfScope() { if (t0) PerfAdd(c, PerfNow() - t0, b); }
+};
+void PerfInit();
+void PerfFrame();
+void PerfHookDevice(IDirect3DDevice9* dev);

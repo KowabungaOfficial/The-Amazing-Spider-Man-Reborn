@@ -33,7 +33,8 @@ static void Note(const char* what, UINT w, UINT h, D3DFORMAT f, DWORD usage, int
 static HRESULT WINAPI Hk_CreateTexture(IDirect3DDevice9* d, UINT w, UINT h, UINT lv, DWORD usage, D3DFORMAT f, D3DPOOL pool, IDirect3DTexture9** t, HANDLE* sh) {
     if (g_cfg.dbgGfxProbe && (usage & (D3DUSAGE_RENDERTARGET | D3DUSAGE_DEPTHSTENCIL) || w >= 512))
         Note("texture", w, h, f, usage, pool, lv, __builtin_return_address(0));
-    HRESULT hr = o_CreateTexture(d, w, h, lv, usage, f, pool, t, sh);
+    HRESULT hr;
+    { PerfScope pc(PF_TEXCREATE, (int64_t)w * h); hr = o_CreateTexture(d, w, h, lv, usage, f, pool, t, sh); }
     if (SUCCEEDED(hr) && t && *t) { extern void FlareTextureCreated(void*); FlareTextureCreated(*t); ButtonsTextureCreated(*t); }
     // the scene's depth, which the game keeps in a readable INTZ texture: Temporal SMAA reprojects with it
     if (SUCCEEDED(hr) && t && *t && f == (D3DFORMAT)MAKEFOURCC('I', 'N', 'T', 'Z') && (usage & D3DUSAGE_DEPTHSTENCIL) && InGameCode(__builtin_return_address(0)))

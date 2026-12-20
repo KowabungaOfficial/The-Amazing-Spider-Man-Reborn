@@ -296,7 +296,7 @@ static int s_testLast = -1;   // the last test pad plugged in (dbgPadTest, below
 static bool PadKeysHidden() { return g_cfg.dbgVirtualPad || (g_cfg.dbgPadTest && s_testLast >= 0); }
 // dbgPadTest: the keys that plug the test pads in (Ctrl, Shift, 0 to 3) are hidden from the game too, so plugging
 // one in is not seen as the keyboard being used (which would show the keyboard's prompts)
-static const BYTE kPadTestKeys[] = {DIK_LCONTROL, DIK_RCONTROL, DIK_LSHIFT, DIK_RSHIFT, DIK_0, DIK_1, DIK_2, DIK_3, DIK_7, DIK_8};
+static const BYTE kPadTestKeys[] = {DIK_LCONTROL, DIK_RCONTROL, DIK_LSHIFT, DIK_RSHIFT, DIK_0, DIK_1, DIK_2, DIK_3, DIK_6, DIK_7, DIK_8, DIK_9};
 static void HideVirtualPadKeys(BYTE* keys) {
     if (PadKeysHidden()) for (const VKey& k : kVPad) keys[k.dik] = 0;
     if (g_cfg.dbgPadTest) for (BYTE k : kPadTestKeys) keys[k] = 0;
@@ -311,7 +311,8 @@ static bool IsVirtualPadKey(DWORD dik) {
 // Ctrl+Shift+2 a Switch Pro, Ctrl+Shift+3 an Xbox-style pad, Ctrl+Shift+0 unplugs them; the keys of the debug
 // pad below press the last one's buttons (N bottom, M right, Y left, H top, U / O shoulders, G Back, T Start,
 // I / K / J / L the d-pad, 1 / 2 / 3 / 4 the left stick, 7 / 8 the triggers), and the game does not see those keys
-// meanwhile.
+// meanwhile. 9 starts or stops a swing run (left stick forward and the right trigger held, for repeatable travel
+// through the city when measuring), 6 the same with the camera turning slowly right.
 static int s_testPads[4] = {-1, -1, -1, -1};
 static void PadTestFrame() {
     if (!g_cfg.dbgPadTest || !s_sdlInit) return;
@@ -360,13 +361,20 @@ static void PadTestFrame() {
         {XINPUT_GAMEPAD_DPAD_RIGHT, SDL_CONTROLLER_BUTTON_DPAD_RIGHT}};
     WORD held = 0; int lx = 0, ly = 0;
     if (fg) for (const VKey& k : kVPad) if (GetAsyncKeyState(k.vk) & 0x8000) { held |= k.btn; if (k.lx) lx = k.lx; if (k.ly) ly = k.ly; }
+    static int run = 0; static bool p9 = false, p6 = false;
+    bool k9 = fg && (GetAsyncKeyState('9') & 0x8000), k6 = fg && (GetAsyncKeyState('6') & 0x8000);
+    if (k9 && !p9) { run = run == 1 ? 0 : 1; Log("Pad test: swing run %s", run ? "on" : "off"); }
+    if (k6 && !p6) { run = run == 2 ? 0 : 2; Log("Pad test: turning swing run %s", run ? "on" : "off"); }
+    p9 = k9; p6 = k6;
+    if (run) ly = 32767;
+    SDL_JoystickSetVirtualAxis(j, SDL_CONTROLLER_AXIS_RIGHTX, (Sint16)(run == 2 ? 7000 : 0));
     for (auto& m : btn) SDL_JoystickSetVirtualButton(j, m.b, (held & m.x) ? 1 : 0);
     SDL_JoystickSetVirtualAxis(j, SDL_CONTROLLER_AXIS_LEFTX, (Sint16)lx);
     SDL_JoystickSetVirtualAxis(j, SDL_CONTROLLER_AXIS_LEFTY, (Sint16)-ly);
     // 7 / 8: the left / right trigger, all the way (SDL reads a virtual pad's trigger from the axis' whole range:
     // -32768 is let go, 32767 all the way)
     SDL_JoystickSetVirtualAxis(j, SDL_CONTROLLER_AXIS_TRIGGERLEFT, fg && (GetAsyncKeyState('7') & 0x8000) ? 32767 : -32768);
-    SDL_JoystickSetVirtualAxis(j, SDL_CONTROLLER_AXIS_TRIGGERRIGHT, fg && (GetAsyncKeyState('8') & 0x8000) ? 32767 : -32768);
+    SDL_JoystickSetVirtualAxis(j, SDL_CONTROLLER_AXIS_TRIGGERRIGHT, run || (fg && (GetAsyncKeyState('8') & 0x8000)) ? 32767 : -32768);
 }
 
 

@@ -161,9 +161,18 @@ static void ClearSides(IDirect3DDevice9* dev) {
     }
 }
 
+void GpuProfPresentStart(IDirect3DDevice9* d);
+void GpuProfPresentEnd(IDirect3DDevice9* d);
 static HRESULT WINAPI Hk_Present(IDirect3DDevice9* dev, const RECT* a, const RECT* b, HWND w, const RGNDATA* r) {
-    if (s_presentDepth++ == 0) { LoadingBars(dev); if (s_rendererReady) RendererFrame(dev); PatchesFrame(); MiscFrame(); }
-    HRESULT hr = o_Present(dev, a, b, w, r);
+    if (s_presentDepth++ == 0) {
+        PerfFrame();
+        GpuProfPresentStart(dev);
+        { PerfScope pw(PF_FRAMEWORK); LoadingBars(dev); if (s_rendererReady) RendererFrame(dev); }
+        PatchesFrame(); MiscFrame();
+        GpuProfPresentEnd(dev);
+    }
+    HRESULT hr;
+    { PerfScope pp(PF_PRESENT); hr = o_Present(dev, a, b, w, r); }
     if (s_presentDepth == 1) { PresentReturned(); if (SUCCEEDED(hr)) ClearSides(dev); }
     --s_presentDepth;
     return hr;
@@ -171,12 +180,14 @@ static HRESULT WINAPI Hk_Present(IDirect3DDevice9* dev, const RECT* a, const REC
 
 static HRESULT WINAPI Hk_SCPresent(IDirect3DSwapChain9* sc, const RECT* a, const RECT* b, HWND w, const RGNDATA* r, DWORD f) {
     if (s_presentDepth++ == 0) {
+        PerfFrame();
         IDirect3DDevice9* dev = nullptr;
-        if (SUCCEEDED(sc->GetDevice(&dev)) && dev) { LoadingBars(dev); if (s_rendererReady) RendererFrame(dev); dev->Release(); }
+        if (SUCCEEDED(sc->GetDevice(&dev)) && dev) { PerfScope pw(PF_FRAMEWORK); LoadingBars(dev); if (s_rendererReady) RendererFrame(dev); dev->Release(); }
         PatchesFrame();
         MiscFrame();
     }
-    HRESULT hr = o_SCPresent(sc, a, b, w, r, f);
+    HRESULT hr;
+    { PerfScope pp(PF_PRESENT); hr = o_SCPresent(sc, a, b, w, r, f); }
     if (s_presentDepth == 1) {
         PresentReturned();
         IDirect3DDevice9* dev = nullptr;
@@ -200,6 +211,7 @@ static void HookDevice(IDirect3DDevice9* dev) {
     void* p;
     if ((p = VtableHook(dev, 17, (void*)&Hk_Present))) o_Present = (Present_t)p;
     if ((p = VtableHook(dev, 16, (void*)&Hk_Reset)))   o_Reset = (Reset_t)p;
+    PerfHookDevice(dev);
     IDirect3DSwapChain9* sc = nullptr;
     if (SUCCEEDED(dev->GetSwapChain(0, &sc)) && sc) {
         if ((p = VtableHook(sc, 3, (void*)&Hk_SCPresent))) o_SCPresent = (SCPresent_t)p;
