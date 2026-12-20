@@ -13,7 +13,8 @@ static LARGE_INTEGER s_f;
 static volatile LONG64 s_t[PF_N], s_b[PF_N];
 static volatile LONG s_n[PF_N];
 static const char* kName[PF_N] = {"mod at draws", "draw calls", "binds", "texture creates", "upload hashing", "shader creates",
-                                  "Present", "mod frame work", "buffer locks", "texture locks", "buffer creates", "frame pacing"};
+                                  "Present", "mod frame work", "buffer locks", "texture locks", "buffer creates", "frame pacing",
+                                  "Vulkan pipeline parts", "Vulkan pipeline links", "Vulkan full pipelines"};
 
 int64_t PerfNow() { LARGE_INTEGER n; QueryPerformanceCounter(&n); return n.QuadPart; }
 void PerfAdd(int c, int64_t ticks, int64_t bytes) {
@@ -121,4 +122,65 @@ void PerfHookDevice(IDirect3DDevice9* dev) {
         ib->Release();
     }
     Log("Perf probe: buffer hooks %s", o_VBLock && o_IBLock ? "in place" : "missing");
+}
+
+// DXVK's Vulkan pipelines (dbgPerf): vkCreateGraphicsPipelines through vulkan-1.dll's vkGetDeviceProcAddr, timed on
+// whatever thread makes them. Parts (VK_PIPELINE_CREATE_LIBRARY_BIT), fast links (from parts, no link-time
+// optimisation) and full pipelines (built from scratch or optimised, which DXVK does in the background when it can).
+typedef void (*PFN_vkVoid)();
+typedef PFN_vkVoid(__stdcall* PFN_GDPA)(void* dev, const char* name);
+typedef int(__stdcall* PFN_CGP)(void* dev, uint64_t cache, uint32_t n, const void* infos, const void* alloc, uint64_t* out);
+static PFN_GDPA o_GDPA = nullptr, o_GIPA = nullptr;
+static PFN_CGP s_realCGP = nullptr;
+struct VkHead { uint32_t sType; const VkHead* pNext; };
+static int __stdcall My_CGP(void* dev, uint64_t cache, uint32_t n, const void* infos, const void* alloc, uint64_t* out) {
+    int cat = PF_VKFULL;
+    if (n) {
+        const uint8_t* ci = (const uint8_t*)infos;            // VkGraphicsPipelineCreateInfo: sType, pNext, flags
+        uint64_t flags = *(const uint32_t*)(ci + 8);
+        bool fromParts = false;
+        for (const VkHead* h = *(const VkHead* const*)(ci + 4); h; h = h->pNext) {
+            if (h->sType == 1000290000) fromParts = true;                                   // VkPipelineLibraryCreateInfoKHR
+            if (h->sType == 1000470005) flags = *(const uint64_t*)((const uint8_t*)h + 8);  // VkPipelineCreateFlags2CreateInfo
+        }
+        if (flags & 0x800) cat = PF_VKLIB;                    // VK_PIPELINE_CREATE_LIBRARY_BIT_KHR
+        else if (fromParts && !(flags & 0x400)) cat = PF_VKLINK;   // no LINK_TIME_OPTIMIZATION
+    }
+    uint32_t libFlags = 0;
+    if (n) for (const VkHead* h = *(const VkHead* const*)((const uint8_t*)infos + 4); h; h = h->pNext)
+        if (h->sType == 1000320002) libFlags = *(const uint32_t*)((const uint8_t*)h + 8);   // VkGraphicsPipelineLibraryCreateInfoEXT
+    int64_t t0 = PerfNow();
+    int r = s_realCGP(dev, cache, n, infos, alloc, out);
+    int64_t dt = PerfNow() - t0;
+    PerfAdd(cat, dt);
+    static volatile LONG logged = 0;
+    double ms = (double)dt * 1000.0 / (double)s_f.QuadPart;
+    if (ms > 10.0 && InterlockedIncrement(&logged) <= 400) {
+        wchar_t* desc = nullptr; char tn[64] = "?";
+        typedef HRESULT(WINAPI * PFN_GTD)(HANDLE, PWSTR*);
+        static PFN_GTD gtd = (PFN_GTD)GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "GetThreadDescription");
+        if (gtd && SUCCEEDED(gtd(GetCurrentThread(), &desc)) && desc) { WideCharToMultiByte(CP_UTF8, 0, desc, -1, tn, sizeof(tn), nullptr, nullptr); LocalFree(desc); }
+        Log("Vulkan %s %.1f ms (library parts %x) on thread %lu \"%s\"", cat == PF_VKLIB ? "pipeline part" : cat == PF_VKLINK ? "pipeline link" : "full pipeline",
+            ms, libFlags, GetCurrentThreadId(), tn);
+    }
+    return r;
+}
+static PFN_vkVoid __stdcall My_GDPA(void* dev, const char* name) {
+    PFN_vkVoid f = o_GDPA(dev, name);
+    if (f && name && !strcmp(name, "vkCreateGraphicsPipelines")) { s_realCGP = (PFN_CGP)f; return (PFN_vkVoid)&My_CGP; }
+    return f;
+}
+static PFN_vkVoid __stdcall My_GIPA(void* inst, const char* name) {
+    PFN_vkVoid f = o_GIPA(inst, name);
+    if (f && name && !strcmp(name, "vkCreateGraphicsPipelines")) { s_realCGP = (PFN_CGP)f; return (PFN_vkVoid)&My_CGP; }
+    if (f && name && !strcmp(name, "vkGetDeviceProcAddr") && o_GDPA) return (PFN_vkVoid)&My_GDPA;
+    return f;
+}
+void PerfHookVulkan() {
+    if (!g_perfOn) return;
+    HMODULE vk = LoadLibraryW(L"vulkan-1.dll");
+    if (!vk) { Log("Perf probe: no vulkan-1.dll"); return; }
+    bool a = CodeHook((void*)GetProcAddress(vk, "vkGetDeviceProcAddr"), (void*)&My_GDPA, (void**)&o_GDPA, "vkGetDeviceProcAddr");
+    bool b = CodeHook((void*)GetProcAddress(vk, "vkGetInstanceProcAddr"), (void*)&My_GIPA, (void**)&o_GIPA, "vkGetInstanceProcAddr");
+    Log("Perf probe: Vulkan pipeline timing %s", a && b ? "in place" : "not in place");
 }

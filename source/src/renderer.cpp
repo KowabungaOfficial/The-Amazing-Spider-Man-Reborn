@@ -11,7 +11,9 @@ void RendererInit(IDirect3DDevice9* dev, HWND hwnd) {
     if (!s_menuInit) { MenuInit(dev, hwnd); s_menuInit = true; }
 }
 
+void ShadersAoLost();
 void RendererLost() {
+    ShadersAoLost();
     if (s_sb) { s_sb->Release(); s_sb = nullptr; }
     PostFxLost();
     MenuLost();

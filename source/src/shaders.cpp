@@ -38,7 +38,7 @@ struct CtabConst { std::string name; int set, reg, count; };
 struct ShaderInfo { uint32_t hash = 0, len = 0; uint32_t tags = 0; int dofBool = -1, bokehBool = -1, ssaoBool = -1, godBool = -1, godTex = -1; uint32_t shadowBools = 0, sunShadowBools = 0; };
 enum : uint32_t { kDofBlur = 1, kDofMix = 2, kShadowMask = 4, kAlphaRef79 = 8, kShadowParams69 = 16, kShadowOffsets = 32, kUsesC65 = 64, kBorderTol = 128, kScatterBox = 256, kParticleVS = 512, kLightPass = 1024, kSkinned = 2048, kFxaaPass = 4096,
                   kGodRayGen = 8192, kGodRayApply = 16384,
-                  kBokehEarly = 32768, kBokehLate = 65536, kPlainPass = 131072 };
+                  kBokehEarly = 32768, kBokehLate = 65536, kPlainPass = 131072, kSsao = 262144, kSsaoBlur = 524288 };
 
 static CRITICAL_SECTION s_cs;
 static std::unordered_map<void*, ShaderInfo> s_ps;
@@ -106,6 +106,8 @@ static ShaderInfo Describe(const DWORD* code, bool ps) {
             if (c.name == "vDOFFocalPlanes") focal = true;
             if (c.name == "DepthT") depthT = true;
             if (c.name == "bBokeh") mix = true;
+            if (c.name == "normalBufferTexObj") s.tags |= kSsao;       // PostFXSSAO
+            if (c.name == "ssaoTexObj") s.tags |= kSsaoBlur;           // PostFXSSAOBlurHor / ...Ver
             if (c.name == "kf4CoCConst" || c.name == "FarBokehT" || c.name == "NearBokehT") s.tags |= kBokehLate;
         }
         if (c.name.find("DOF") != std::string::npos) s.tags |= kDofBlur;
@@ -496,7 +498,8 @@ static void HudEdgesPresent();
 static void CharFrame();
 static void GpuKeys();
 static void BokehFrame();
-void ShadersPresent() { CharFrame(); GpuKeys(); BokehFrame(); if (g_cfg.dbgFxKeys) FlareKeys(); FlareLogFrame(); HudEdgesPresent(); }   // render thread, each Present
+static void AoFrame();
+void ShadersPresent() { CharFrame(); GpuKeys(); BokehFrame(); AoFrame(); if (g_cfg.dbgFxKeys) FlareKeys(); FlareLogFrame(); HudEdgesPresent(); }   // render thread, each Present
 void ShadersFrame() {
     FxKeys();
     ShadowJitterFrame();
@@ -995,6 +998,102 @@ struct GodRayApplyOff {
 // from the focus mask (PostFXBokehMask) on, every bokeh pass, and the plain downsizing and blurring passes between
 // the mask and the bokeh's colour passes; any other pass ends the run.
 bool g_keepUnused = false;                 // debug (dbgPerf, F10): draw them anyway (and the game's FXAA under TAA), to compare
+
+// Ambient occlusion with less memory traffic (1.14). The game draws its SSAO, two 4-tap blurs and a 3x3 pass at full
+// size into A16B16G16R16F targets (8 bytes a pixel) though only alpha is used: about 1.5 ms of a 4K frame in free roam.
+// The first three now go into the mod's own A8R8G8B8 targets (4 bytes a pixel) and each next pass reads them there;
+// the 3x3 pass reads the last one and writes the game's own target as before, so the lit-scene pass is unchanged.
+// The AO is in [0, 1] (the SSAO pass ends in mad_sat), so 8 bits keep it within 1/255 before the 3x3 average.
+// If the run ends another way, the last result is copied into the game's target at once. F10 (dbgPerf) compares.
+static IDirect3DTexture9* s_aoTex[2] = {};
+static IDirect3DSurface9* s_aoSurf[2] = {};
+static UINT s_aoW = 0, s_aoH = 0;
+static IDirect3DBaseTexture9* s_aoGameTex[2] = {};   // the game's target whose contents are in s_aoTex[i] now
+static IDirect3DSurface9* s_aoGameSurf[2] = {};      // (its surface, held)
+static int s_aoStep = 0, s_aoLast = -1;              // passes done in the mod's targets; the one written last
+static bool s_aoBroken = false;
+static IDirect3DDevice9* s_aoDev = nullptr;
+static void AoForget() {
+    for (int i = 0; i < 2; ++i) { if (s_aoGameSurf[i]) s_aoGameSurf[i]->Release(); s_aoGameSurf[i] = nullptr; s_aoGameTex[i] = nullptr; }
+    s_aoStep = 0; s_aoLast = -1;
+}
+void ShadersAoLost() {
+    AoForget();
+    for (int i = 0; i < 2; ++i) { if (s_aoSurf[i]) s_aoSurf[i]->Release(); if (s_aoTex[i]) s_aoTex[i]->Release(); s_aoSurf[i] = nullptr; s_aoTex[i] = nullptr; }
+    s_aoW = s_aoH = 0;
+}
+// Put the last result where the game expects it (the run did not end with the 3x3 pass).
+static void AoFlush(IDirect3DDevice9* d) {
+    if (s_aoLast >= 0 && s_aoGameSurf[s_aoLast]) {
+        HRESULT hr = d->StretchRect(s_aoSurf[s_aoLast], nullptr, s_aoGameSurf[s_aoLast], nullptr, D3DTEXF_POINT);
+        static int n = 0;
+        if (n < 4) { ++n; Log("Ambient occlusion: the run ended after %d passes; copied back (0x%08lX)", s_aoStep, hr); }
+    }
+    AoForget();
+}
+static bool AoEnsure(IDirect3DDevice9* d, UINT w, UINT h) {
+    if (s_aoTex[0] && s_aoW == w && s_aoH == h) return true;
+    ShadersAoLost();
+    for (int i = 0; i < 2; ++i) {
+        if (FAILED(d->CreateTexture(w, h, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &s_aoTex[i], nullptr)) || !s_aoTex[i] ||
+            FAILED(s_aoTex[i]->GetSurfaceLevel(0, &s_aoSurf[i]))) {
+            ShadersAoLost(); s_aoBroken = true; Log("Ambient occlusion: could not make its %ux%u targets; drawn as the game does", w, h); return false;
+        }
+    }
+    s_aoW = w; s_aoH = h;
+    Log("Ambient occlusion: its passes go into two %ux%u 32-bit targets", w, h);
+    return true;
+}
+struct AoLight {
+    IDirect3DDevice9* d; IDirect3DSurface9* gameRt = nullptr; IDirect3DBaseTexture9* gameTex = nullptr;
+    D3DVIEWPORT9 vp = {}; int out = -1; bool sub = false, last = false; DWORD srgbW = 0, srgbR = 0;
+    explicit AoLight(IDirect3DDevice9* dev) : d(dev) {
+        uint32_t t = s_curInfo.tags;
+        s_aoDev = dev;
+        bool ssao = (t & kSsao) != 0, blur = (t & kSsaoBlur) != 0, plain = (t & kPlainPass) != 0;
+        if (!s_aoStep && !ssao) return;
+        if (s_aoStep && !ssao && !(blur && s_aoStep < 3) && !(plain && s_aoStep == 3)) { AoFlush(d); return; }
+        if (ssao && s_aoStep) AoFlush(d);
+        if (g_keepUnused || s_aoBroken) return;
+        if (!ssao) {                            // read the previous pass from the mod's target
+            int src = -1;
+            for (int i = 0; i < 2; ++i) if (s_aoGameTex[i] && s_texS[0] == s_aoGameTex[i]) src = i;
+            if (src < 0) { AoFlush(d); return; }
+            o_SetTex(d, 0, s_aoTex[src]); sub = true;
+            d->GetSamplerState(0, D3DSAMP_SRGBTEXTURE, &srgbR); if (srgbR) d->SetSamplerState(0, D3DSAMP_SRGBTEXTURE, FALSE);
+            if (plain) { last = true; return; } // the 3x3 pass writes the game's own target
+            out = src ^ 1;
+        } else out = 0;
+        D3DSURFACE_DESC sd;
+        if (FAILED(d->GetRenderTarget(0, &gameRt)) || !gameRt || FAILED(gameRt->GetDesc(&sd)) || sd.Format != D3DFMT_A16B16G16R16F ||
+            FAILED(gameRt->GetContainer(__uuidof(IDirect3DBaseTexture9), (void**)&gameTex)) || !gameTex || !AoEnsure(d, sd.Width, sd.Height)) {
+            out = -1; if (gameTex) { gameTex->Release(); gameTex = nullptr; }
+            if (sub) { o_SetTex(d, 0, s_texS[0]); if (srgbR) d->SetSamplerState(0, D3DSAMP_SRGBTEXTURE, TRUE); sub = false; }
+            if (s_aoStep) AoFlush(d);
+            return;
+        }
+        gameTex->Release();                     // only compared, the surface is held
+        d->GetViewport(&vp);
+        d->SetRenderTarget(0, s_aoSurf[out]);
+        d->SetViewport(&vp);
+        d->GetRenderState(D3DRS_SRGBWRITEENABLE, &srgbW); if (srgbW) d->SetRenderState(D3DRS_SRGBWRITEENABLE, FALSE);
+    }
+    ~AoLight() {
+        if (sub) { o_SetTex(d, 0, s_texS[0]); if (srgbR) d->SetSamplerState(0, D3DSAMP_SRGBTEXTURE, TRUE); }
+        if (out >= 0) {
+            d->SetRenderTarget(0, gameRt);
+            d->SetViewport(&vp);
+            if (srgbW) d->SetRenderState(D3DRS_SRGBWRITEENABLE, TRUE);
+            if (s_aoGameSurf[out]) s_aoGameSurf[out]->Release();
+            s_aoGameSurf[out] = gameRt; gameRt = nullptr;   // held until the run ends
+            s_aoGameTex[out] = gameTex;
+            s_aoLast = out; ++s_aoStep;
+        }
+        if (last) AoForget();
+        if (gameRt) gameRt->Release();
+    }
+};
+static void AoFrame() { if (s_aoStep && s_aoDev) AoFlush(s_aoDev); }
 static int s_bokehRun = 0;                 // 0 none, 1 after the mask, 2 after the bokeh's colour passes began
 static void BokehFrame() { s_bokehRun = 0; }
 static bool BokehSkip() {
@@ -1557,6 +1656,37 @@ static void GpuDraw(IDirect3DDevice9* d) {
     if (!seen && g.nps < 6) g.ps[g.nps++] = s_curInfo.hash;
 }
 void GpuProfLabel(IDirect3DDevice9* d, const char* label) { if (s_gprof == 2) { GpuMark(d, label, nullptr); s_gRT = (void*)1; } }
+// Debug (dbgPerf): the graphics card's time for every frame, from one Present to the next, read four frames later
+// (no waiting). Frames over 12 ms are logged, to tell a slow graphics card from a stall on the CPU side.
+void GpuFrameTimes(IDirect3DDevice9* d) {
+    if (!g_cfg.dbgPerf) return;
+    struct Slot { IDirect3DQuery9 *disj = nullptr, *freq = nullptr, *t0 = nullptr, *t1 = nullptr; bool used = false; DWORD tick = 0; };
+    static Slot slot[4]; static int cur = 0; static bool failed = false; static int logged = 0;
+    if (failed) return;
+    // end the frame that began at the last Present
+    Slot& s = slot[cur];
+    if (s.used) { s.t1->Issue(D3DISSUE_END); s.freq->Issue(D3DISSUE_END); s.disj->Issue(D3DISSUE_END); }
+    // read the oldest one
+    int old = (cur + 1) & 3;
+    Slot& o = slot[old];
+    if (o.used) {
+        UINT64 f = 0, a = 0, b = 0; BOOL dj = FALSE;
+        if (o.disj->GetData(&dj, sizeof(dj), 0) == S_OK && o.freq->GetData(&f, sizeof(f), 0) == S_OK &&
+            o.t0->GetData(&a, sizeof(a), 0) == S_OK && o.t1->GetData(&b, sizeof(b), 0) == S_OK && f && b > a) {
+            double ms = (double)(b - a) * 1000.0 / (double)f;
+            if (ms > 12.0 && logged < 600) { ++logged; Log("GPU frame %.1f ms (the frame presented %lu ms ago)%s", ms, GetTickCount() - o.tick, dj ? " (disjoint)" : ""); }
+        }
+        o.used = false;
+    }
+    // begin the next frame in that slot
+    if (!o.disj) {
+        if (FAILED(d->CreateQuery(D3DQUERYTYPE_TIMESTAMPDISJOINT, &o.disj)) || FAILED(d->CreateQuery(D3DQUERYTYPE_TIMESTAMPFREQ, &o.freq)) ||
+            FAILED(d->CreateQuery(D3DQUERYTYPE_TIMESTAMP, &o.t0)) || FAILED(d->CreateQuery(D3DQUERYTYPE_TIMESTAMP, &o.t1))) { failed = true; Log("GPU frame times: no timestamp queries"); return; }
+    }
+    o.disj->Issue(D3DISSUE_BEGIN); o.t0->Issue(D3DISSUE_END); o.used = true; o.tick = GetTickCount();
+    cur = old;
+}
+
 void GpuProfPresentStart(IDirect3DDevice9* d) { if (s_gprof == 2) GpuMark(d, "mod: work at Present (post-processing, menus, overlay)", nullptr); }
 void GpuProfPresentEnd(IDirect3DDevice9* d) {
     if (s_gprof == 1) {
@@ -1606,9 +1736,9 @@ static void GpuKeys() {
     if (k && !f10) { g_keepUnused = !g_keepUnused; Log("Unused passes (debug): %s", g_keepUnused ? "drawn, as the game does" : "left out"); }
     f10 = k;
 }
-static HRESULT WINAPI Hk_DrawP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, UINT b) { if (g_modDraw) return o_DrawP(d, t, a, b); PerfScope pm(PF_DRAWMOD); if (GameAaDraw(d)) return D3D_OK; s_dv = {1, a, PrimVerts(t, b), nullptr, 0}; NoteDraw(); CharNote(); BiasForDraw(d); ShadowLogDraw(); LightLogDraw(d); FlareLogDraw(d); if (FlareSkip() || GodRaySkip() || BokehSkip()) return D3D_OK; GpuDraw(d); ShadowJit j(d); EdgeGuard eg(d); LabLight ll(d); TsJitter tj(d); ScreenOverlay so(d); HudEdges he(d); BokehOff g(d); GodRaysOff gr(d); GodRayApplyOff ga(d); FxTest x(d); if (x.skip || so.skip) return D3D_OK; HRESULT hr; { PerfScope pd(PF_DRAW); hr = o_DrawP(d, t, a, b); } LightDumpAfter(d, [&] { o_DrawP(d, t, a, b); }); TaaMaskAfter(d, tj.set, [&] { o_DrawP(d, t, a, b); }); return hr; }
-static HRESULT WINAPI Hk_DrawIP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, INT a, UINT b, UINT c, UINT e, UINT f) { if (g_modDraw) return o_DrawIP(d, t, a, b, c, e, f); PerfScope pm(PF_DRAWMOD); if (GameAaDraw(d)) return D3D_OK; s_dv = {2, (UINT)(a + (INT)b), c, nullptr, 0}; NoteDraw(); CharNote(); BiasForDraw(d); ShadowLogDraw(); LightLogDraw(d); FlareLogDraw(d); if (FlareSkip() || GodRaySkip() || BokehSkip()) return D3D_OK; GpuDraw(d); ShadowJit j(d); EdgeGuard eg(d); LabLight ll(d); TsJitter tj(d); ScreenOverlay so(d); HudEdges he(d); BokehOff g(d); GodRaysOff gr(d); GodRayApplyOff ga(d); FxTest x(d); if (x.skip || so.skip) return D3D_OK; HRESULT hr; { PerfScope pd(PF_DRAW); hr = o_DrawIP(d, t, a, b, c, e, f); } LightDumpAfter(d, [&] { o_DrawIP(d, t, a, b, c, e, f); }); TaaMaskAfter(d, tj.set, [&] { o_DrawIP(d, t, a, b, c, e, f); }); return hr; }
-static HRESULT WINAPI Hk_DrawPUP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, const void* b, UINT c) { if (g_modDraw) return o_DrawPUP(d, t, a, b, c); PerfScope pm(PF_DRAWMOD); if (GameAaDraw(d)) return D3D_OK; s_dv = {3, 0, PrimVerts(t, a), b, c}; NoteDraw(); CharNote(); BiasForDraw(d); ShadowLogDraw(); LightLogDraw(d); FlareLogDraw(d); if (FlareSkip() || GodRaySkip() || BokehSkip()) return D3D_OK; GpuDraw(d); ShadowJit j(d); EdgeGuard eg(d); LabLight ll(d); TsJitter tj(d); ScreenOverlay so(d); HudEdges he(d); BokehOff g(d); GodRaysOff gr(d); GodRayApplyOff ga(d); FxTest x(d); if (x.skip || so.skip) return D3D_OK; HRESULT hr; { PerfScope pd(PF_DRAW); hr = o_DrawPUP(d, t, a, b, c); } LightDumpAfter(d, [&] { o_DrawPUP(d, t, a, b, c); }); TaaMaskAfter(d, tj.set, [&] { o_DrawPUP(d, t, a, b, c); }); return hr; }
+static HRESULT WINAPI Hk_DrawP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, UINT b) { if (g_modDraw) return o_DrawP(d, t, a, b); PerfScope pm(PF_DRAWMOD); if (GameAaDraw(d)) return D3D_OK; s_dv = {1, a, PrimVerts(t, b), nullptr, 0}; NoteDraw(); CharNote(); BiasForDraw(d); ShadowLogDraw(); LightLogDraw(d); FlareLogDraw(d); if (FlareSkip() || GodRaySkip() || BokehSkip()) return D3D_OK; GpuDraw(d); ShadowJit j(d); EdgeGuard eg(d); LabLight ll(d); TsJitter tj(d); ScreenOverlay so(d); HudEdges he(d); BokehOff g(d); GodRaysOff gr(d); GodRayApplyOff ga(d); AoLight ao(d); FxTest x(d); if (x.skip || so.skip) return D3D_OK; HRESULT hr; { PerfScope pd(PF_DRAW); hr = o_DrawP(d, t, a, b); } LightDumpAfter(d, [&] { o_DrawP(d, t, a, b); }); TaaMaskAfter(d, tj.set, [&] { o_DrawP(d, t, a, b); }); return hr; }
+static HRESULT WINAPI Hk_DrawIP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, INT a, UINT b, UINT c, UINT e, UINT f) { if (g_modDraw) return o_DrawIP(d, t, a, b, c, e, f); PerfScope pm(PF_DRAWMOD); if (GameAaDraw(d)) return D3D_OK; s_dv = {2, (UINT)(a + (INT)b), c, nullptr, 0}; NoteDraw(); CharNote(); BiasForDraw(d); ShadowLogDraw(); LightLogDraw(d); FlareLogDraw(d); if (FlareSkip() || GodRaySkip() || BokehSkip()) return D3D_OK; GpuDraw(d); ShadowJit j(d); EdgeGuard eg(d); LabLight ll(d); TsJitter tj(d); ScreenOverlay so(d); HudEdges he(d); BokehOff g(d); GodRaysOff gr(d); GodRayApplyOff ga(d); AoLight ao(d); FxTest x(d); if (x.skip || so.skip) return D3D_OK; HRESULT hr; { PerfScope pd(PF_DRAW); hr = o_DrawIP(d, t, a, b, c, e, f); } LightDumpAfter(d, [&] { o_DrawIP(d, t, a, b, c, e, f); }); TaaMaskAfter(d, tj.set, [&] { o_DrawIP(d, t, a, b, c, e, f); }); return hr; }
+static HRESULT WINAPI Hk_DrawPUP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, const void* b, UINT c) { if (g_modDraw) return o_DrawPUP(d, t, a, b, c); PerfScope pm(PF_DRAWMOD); if (GameAaDraw(d)) return D3D_OK; s_dv = {3, 0, PrimVerts(t, a), b, c}; NoteDraw(); CharNote(); BiasForDraw(d); ShadowLogDraw(); LightLogDraw(d); FlareLogDraw(d); if (FlareSkip() || GodRaySkip() || BokehSkip()) return D3D_OK; GpuDraw(d); ShadowJit j(d); EdgeGuard eg(d); LabLight ll(d); TsJitter tj(d); ScreenOverlay so(d); HudEdges he(d); BokehOff g(d); GodRaysOff gr(d); GodRayApplyOff ga(d); AoLight ao(d); FxTest x(d); if (x.skip || so.skip) return D3D_OK; HRESULT hr; { PerfScope pd(PF_DRAW); hr = o_DrawPUP(d, t, a, b, c); } LightDumpAfter(d, [&] { o_DrawPUP(d, t, a, b, c); }); TaaMaskAfter(d, tj.set, [&] { o_DrawPUP(d, t, a, b, c); }); return hr; }
 static DWORD ScaleBias(DWORD v, bool slope, bool skinned);
 static bool s_biasSkinned = false;          // the slope bias last sent was the characters' amount
 static HRESULT WINAPI Hk_SetRS(IDirect3DDevice9* d, D3DRENDERSTATETYPE s, DWORD v) {

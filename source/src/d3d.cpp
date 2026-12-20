@@ -163,6 +163,7 @@ static void ClearSides(IDirect3DDevice9* dev) {
 
 void GpuProfPresentStart(IDirect3DDevice9* d);
 void GpuProfPresentEnd(IDirect3DDevice9* d);
+void GpuFrameTimes(IDirect3DDevice9* d);
 static HRESULT WINAPI Hk_Present(IDirect3DDevice9* dev, const RECT* a, const RECT* b, HWND w, const RGNDATA* r) {
     if (s_presentDepth++ == 0) {
         PerfFrame();
@@ -170,6 +171,7 @@ static HRESULT WINAPI Hk_Present(IDirect3DDevice9* dev, const RECT* a, const REC
         { PerfScope pw(PF_FRAMEWORK); LoadingBars(dev); if (s_rendererReady) RendererFrame(dev); }
         PatchesFrame(); MiscFrame();
         GpuProfPresentEnd(dev);
+        GpuFrameTimes(dev);
     }
     HRESULT hr;
     { PerfScope pp(PF_PRESENT); hr = o_Present(dev, a, b, w, r); }

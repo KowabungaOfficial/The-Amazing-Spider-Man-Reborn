@@ -303,7 +303,7 @@ extern std::string g_pfxError;
 
 // ---------------------------------------------------------------- perf probe (debug, dbgPerf=1; perf.cpp)
 enum PerfCat { PF_DRAWMOD, PF_DRAW, PF_BIND, PF_TEXCREATE, PF_TEXHASH, PF_SHADER, PF_PRESENT, PF_FRAMEWORK, PF_BUFLOCK, PF_TEXLOCK,
-               PF_BUFCREATE, PF_PACE, PF_N };
+               PF_BUFCREATE, PF_PACE, PF_VKLIB, PF_VKLINK, PF_VKFULL, PF_N };
 extern volatile LONG g_perfOn;
 int64_t PerfNow();
 void PerfAdd(int cat, int64_t ticks, int64_t bytes = 0);
@@ -315,3 +315,4 @@ struct PerfScope {
 void PerfInit();
 void PerfFrame();
 void PerfHookDevice(IDirect3DDevice9* dev);
+void PerfHookVulkan();

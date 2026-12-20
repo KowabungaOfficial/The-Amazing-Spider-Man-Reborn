@@ -33,8 +33,13 @@ NEW IN 1.14
       frame, and TAA works on the picture as it is instead of a blurred
       one
     - with FXAA, the city's picture is no longer smoothed twice
-  Measured at 4K in the city (depth of field off, TAA): those passes took
-  about 0.8 ms of the 6.3 ms the graphics card spent on each frame.
+    - ambient occlusion: the game kept it in 64-bit targets though it
+      only uses one channel; its passes now go through 32-bit ones, which
+      halves their memory traffic (the result is the same to within
+      1/255): about 0.5 ms of a 4K frame in free roam
+  Measured at 4K in free roam with your settings (depth of field off,
+  TAA, ambient occlusion high): the graphics card's work for a frame went
+  from 8.7 ms to 7.1 ms on the same view.
 - No more hitch when a button prompt first shows: the prompt pictures for
   your pad are made in the background (that took 13 to 22 ms in one
   frame). Until one is ready the prompt shows the last one made.
@@ -42,9 +47,10 @@ NEW IN 1.14
   size of the lens flares are checked now).
 - Checked in the city for 1.14, with every graphics setting at its
   highest and at its lowest: bloom, motion blur, depth of field,
-  particles, shadow quality and shadow resolution all change what the
-  game draws there. AMBIENT OCCLUSION does not: the game never draws its
-  ambient occlusion in the open city, whatever the setting.
+  particles, ambient occlusion, shadow quality and shadow resolution all
+  change what the game draws there. (The chapter 1 boss fight is drawn
+  without ambient occlusion whatever the setting; that is the game's own
+  choice.)
 
 
 NEW IN 1.13

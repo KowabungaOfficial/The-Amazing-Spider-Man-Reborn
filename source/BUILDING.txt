@@ -373,12 +373,28 @@ Design notes
       Temporal SMAA (which run before the HUD) it is now a plain copy
       (AaRun mode 0, 0.03 ms instead of 0.39 ms), with FXAA the mod's FXAA
       is drawn there (it was the game's FXAA plus the mod's again)
-    - not drawn in the city: the game's SSAO (PostFXSSAO, shader objects
-      0xa89a90 high / 0xa89a94 low, drawn by 0x4fe660 from 0x40ad10) runs
-      only when bit 0x10000 of the render command's flags ([cmd+0x10], read
-      at 0x41c2b1), the quality flags 0x180000 and byte 0xa86a44 & 0x11 are
-      set; the city's commands lack bit 0x10000, so AMBIENT OCCLUSION has no
-      effect there (not changed)
+    - the game's SSAO (PostFXSSAO, shader objects 0xa89a90 high / 0xa89a94
+      low, drawn by 0x4fe660 from 0x40ad10) runs only when bit 0x10000 of
+      the render command's flags ([cmd+0x10], read at 0x41c2b1), the quality
+      flags 0x180000 and byte 0xa86a44 & 0x11 are set. Free roam has the bit
+      (SSAO, two 4-tap blurs and a 3x3 pass, all at full size in A16B16G16R16F
+      with the AO in alpha: about 1.5 ms of a 4K frame); the chapter 1 boss
+      fight does not. 1.14 (shaders.cpp AoLight): the SSAO pass (pixel shader
+      with normalBufferTexObj) and the two blurs (ssaoTexObj) draw into two
+      A8R8G8B8 targets of the mod's (ping-pong; sRGB read/write forced off
+      for them), each next pass reads the mod's copy in place of the game's
+      texture on stage 0, and the s0-only 3x3 pass that follows reads the
+      last one and writes the game's own target, which the lit-scene pass
+      (PostFXMainOpaque, SSAOT) reads as before. If the run ends any other
+      way, the last result is StretchRect'ed into the game's target. 1.55 ->
+      1.01 ms at 4K; the AO is mad_sat'ed into [0, 1], so 8 bits differ by at
+      most 1/255 before the 3x3 average (the lit picture measured the same)
+    - stutter in free roam (perf probe, dbgPerf): the long frames while
+      swinging into new parts of the city are DXVK waiting for fragment
+      shader pipeline libraries (VK_EXT_graphics_pipeline_library, flag 4),
+      22 to 150 ms each on the driver's compiler threads. The driver keeps
+      them: the same swing route in the next session had no long frames
+      (13 before)
     - button pictures (1.14, buttons.cpp): pasting and the mip levels are done
       on one worker thread (Job, Build); the render thread only uploads
       (CreateTexture + LockRect) when a job is done and meanwhile shows the
@@ -394,7 +410,12 @@ Design notes
       0 and around the mod's own passes, with each pass's size, format, draws
       and first pixel shaders (names: FNV-1a of the shaders embedded in
       Game.exe). F10 draws the passes the mod leaves out again, F12 toggles
-      god rays. dxvkHud=2: the longer DXVK HUD
+      god rays. dxvkHud=2: the longer DXVK HUD. With dbgPerf, DXVK logs at
+      info level, every frame's GPU time over 12 ms is logged (timestamps
+      read four frames later), and vkCreateGraphicsPipelines is timed
+      through vulkan-1.dll's vkGetDeviceProcAddr: pipeline parts (libraries),
+      fast links and full pipelines, each one over 10 ms logged with its
+      library kind and DXVK thread
     - cutscene FOV lock (cutscene.cpp): GameLogic's CutscenePlayer objects
       (vtable 0x1047b8c4, events 0x10124210, destructor 0x10121640; state
       byte in a 12-byte record at +0x10 or [+0x10]+12*[+0x0f], 3 = playing;
