@@ -544,7 +544,6 @@ void DbgPokesRead() {
     wchar_t v[512]; std::wstring ini = g_modDir + L"ASMReborn.ini";
     GetPrivateProfileStringW(L"Debug", L"dbgShBlk", L"", v, 512, ini.c_str()); s_blkPokeN = ParsePokes(v, s_blkPoke);
     GetPrivateProfileStringW(L"Debug", L"dbgCam", L"", v, 512, ini.c_str()); s_camPokeN = ParsePokes(v, s_camPoke);
-    extern int g_dbgShake; g_dbgShake = GetPrivateProfileIntW(L"Debug", L"dbgShake", 0, ini.c_str());
     Log("Debug values: %d in the shadow block, %d in the camera", s_blkPokeN, s_camPokeN);
 }
 static void ShadowWant2(const uint8_t* game, uint8_t* out);
@@ -626,13 +625,14 @@ static float s_lodNow = 1.f;
 // Automatic: as much detail as the PC has time for. Drawing more of the city costs the render thread most, so first
 // comes the part of a frame it was busy (did not wait, for the limiter or in Present). Above 92% of the frame's time
 // the distance shrinks at once, below 75% it grows by a fifth a second, between them it stays, so nothing swims while
-// you stand. The graphics card is seen by its waits: with nothing left for the limiter to wait and Present waiting
-// instead (or frames that are late), it is the one that is full. Then the distance comes down slowly, no further
-// than 1.5 times, and does not go back up to where that began for a while. It also only grows while the limiter
-// still has a tenth of the frame to wait (or, with vertical sync, while no frame is late).
+// you stand. Frames that come late while the processor has time to spare are the graphics card's: then the distance
+// comes down as well, faster the later they are, but no further than 1.5 times, and does not go back up to where that
+// began for a while. How long Present waits is no sign of that: it also grows and shrinks with the limiter drifting
+// against the display. Nor is a graphics card that is busy all frame long while nothing is late: it lowers its clock
+// until it is.
 static float LodAuto() {
     static int64_t last = 0;
-    static float m = 1.5f, load = 0.5f, frame = 0.f, top = 4.f, idle = 0.f, gpu = 0.f;
+    static float m = 1.5f, load = 0.5f, frame = 0.f, top = 4.f;
     LARGE_INTEGER now; QueryPerformanceCounter(&now);
     float dt = last ? (float)((double)(now.QuadPart - last) / (double)s_qpf.QuadPart) : 0.f;
     float limiter = (float)((double)g_waited / (double)s_qpf.QuadPart), present = (float)((double)g_waitGpu / (double)s_qpf.QuadPart);
@@ -642,8 +642,8 @@ static float LodAuto() {
     frame = frame <= 0.f ? dt : frame + (dt - frame) * 0.1f;
     float l = std::max(dt - limiter - present, 0.f) / std::max(period, frame);
     load += (l - load) * (l > load ? 0.25f : 0.06f);
-    idle += (limiter / period - idle) * 0.1f; gpu += (present / period - gpu) * 0.1f;
-    bool late = frame > period * 1.05f, gpuFull = late || (!g_cfg.vsync && idle < 0.04f && gpu > 0.08f);
+    const float behind = frame / period - 1.f;
+    bool late = behind > 0.05f;
     // a jump in the work (the camera turns from a wall to the whole city): two frames in a row well over their time
     // take it down in one go, at most once in 60 ms so the next frames can show what it did
     static int over = 0; static float since = 1.f;
@@ -651,8 +651,8 @@ static float LodAuto() {
     if (over >= 2 && since > 0.06f && m > 1.f) { m *= std::min(std::max(0.95f / l, 0.5f), 0.95f); since = 0.f; over = 0; load = 0.9f; }
     top = std::min(top * (1.f + 0.02f * dt), 4.f);
     if (load > 0.92f) m *= expf(-dt * (load > 1.05f || late ? 6.f : 2.f));
-    else if (gpuFull) { if (m > 1.5f) { m = std::max(m * expf(-0.35f * dt), 1.5f); top = m; } }
-    else if (load < 0.75f && (g_cfg.vsync || idle > 0.1f)) m *= 1.f + 0.2f * dt;
+    else if (behind > 0.015f) { if (m > 1.5f) { m = std::max(m * expf(-dt * std::min(std::max(behind * 10.f, 0.35f), 4.f)), 1.5f); top = m; } }
+    else if (load < 0.75f && behind < 0.01f) m *= 1.f + 0.2f * dt;
     m = std::min(std::max(m, 1.f), top);
     return m;
 }
