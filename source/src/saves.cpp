@@ -329,6 +329,9 @@ static const wchar_t* DateText(int i) {
     wchar_t d[32] = L"", t[32] = L"";
     GetDateFormatEx(LOCALE_NAME_USER_DEFAULT, DATE_SHORTDATE, &s_copy[i].when, nullptr, d, 32, nullptr);
     GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT, TIME_NOSECONDS, &s_copy[i].when, nullptr, t, 32);
+    if (wcslen(t) > 5)                                     // "12/22/2026  11:33 AM" is wider than the row and went onto a second line
+        for (wchar_t* c = d; c[0] && c[1] && c[2] && c[3]; ++c)
+            if (iswdigit(c[0]) && iswdigit(c[1]) && iswdigit(c[2]) && iswdigit(c[3])) { wmemmove(c, c + 2, wcslen(c + 2) + 1); break; }
     _snwprintf(s_dateText[i], 64, L"%ls  %ls", d, t);
     s_dateText[i][63] = 0;
     CharUpperW(s_dateText[i]);

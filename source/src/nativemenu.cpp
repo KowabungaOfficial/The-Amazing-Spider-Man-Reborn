@@ -105,7 +105,7 @@ static int NumberChoices(bool fps, Choice* c) {
 
 // resolutions: the desktop's, or a common size the display supports
 static const int kRes[][2] = {{1280, 720}, {1280, 800}, {1280, 1024}, {1366, 768}, {1440, 900}, {1600, 900}, {1680, 1050}, {1920, 1080},
-    {1920, 1200}, {2560, 1080}, {2560, 1440}, {2560, 1600}, {3440, 1440}, {3840, 1600}, {3840, 2160}, {5120, 1440}, {5120, 2160}, {7680, 2160}};
+    {1920, 1200}, {2560, 1080}, {2560, 1440}, {2560, 1600}, {3440, 1440}, {3840, 1600}, {3840, 2160}, {5120, 1440}, {5120, 2160}, {7680, 2160}, {7680, 4320}};
 static int ResChoices(Choice* c) {
     C(c[0], 0, "ASMR_DESKTOP");
     int m = 1;
@@ -145,6 +145,7 @@ static const Item kVideo[] = {
         [] { return g_cfg.camCenter; }, [](int v) { g_cfg.camCenter = v; return false; }},
     {"ASMR_CAM_COMBAT", OnOff, [] { return g_cfg.camCombatCenter; }, [](int v) { g_cfg.camCombatCenter = v; return false; }},
     {"ASMR_CAM_STAND_ZOOM", OnOff, [] { return g_cfg.camStandZoom; }, [](int v) { g_cfg.camStandZoom = v; return false; }},
+    {"ASMR_CAMERA_SHAKE", OnOff, [] { return g_cfg.cameraShake; }, [](int v) { g_cfg.cameraShake = v; return false; }},
     // -60 to 200 ms in steps of 20, and 10 ms (the default) between 0 and 20; the row shows the nearest choice
     {"ASMR_LIP_SYNC", [](Choice* c) { int m = 0; for (int v = -60; v <= 200; v += v == 0 ? 10 : v == 10 ? 10 : 20) { char k[24];
                                        if (v < 0) snprintf(k, 24, "ASMR_MS_M%d", -v); else snprintf(k, 24, "ASMR_MS_%d", v); C(c[m++], v, k); } return m; },
@@ -165,6 +166,8 @@ static const Item kVideo[] = {
     // TAA's sharpness, 0 to 100% (shown with every choice; it only does something with TAA)
     {"ASMR_TAA_SHARPNESS", [](Choice* c) { for (int i = 0; i <= 10; ++i) { char k[24]; snprintf(k, 24, "ASMR_P_%d", i * 10); C(c[i], i * 10, k); } return 11; },
         [] { return (int)lroundf(g_cfg.taaSharp * 10.f) * 10; }, [](int v) { g_cfg.taaSharp = v / 100.f; return false; }},
+    // where TAA has no earlier picture to use, edges come from SMAA 1x of this frame
+    {"ASMR_TAA_SMAA", OnOff, [] { return g_cfg.taaFallback; }, [](int v) { g_cfg.taaFallback = v; return false; }},
     {"ASMR_MOTION_BLUR", OnOff, [] { return g_cfg.motionBlur; }, [](int v) { g_cfg.motionBlur = v; return true; }},
     {"ASMR_DOF", OnOff, [] { return g_cfg.dof; }, [](int v) { g_cfg.dof = v; return false; }},
     {"ASMR_BLOOM", OnOff, [] { return g_cfg.bloom; }, [](int v) { g_cfg.bloom = v; return false; }},
@@ -189,17 +192,26 @@ static const Item kGraphics[] = {
         [] { return g_cfg.shadowFullBoxes ? 1 : 0; }, [](int v) { g_cfg.shadowFullBoxes = v; g_cfg.shadowTapFix = v ? 1 : 0; return false; }},
     {"ASMR_AO", [](Choice* c) { C(c[0], 0, "ASMR_OFF"); C(c[1], 1, "ASMR_LOW"); C(c[2], 3, "ASMR_HIGH"); return 3; },
         [] { return g_cfg.ssao; }, [](int v) { g_cfg.ssao = v; return Custom(); }},
-    {"ASMR_LIGHT_SHAFTS", LowMedHigh, [] { return g_cfg.lightShafts; }, [](int v) { g_cfg.lightShafts = v; return Custom(); }},
+    {"ASMR_LIGHT_SHAFTS", [](Choice* c) { C(c[0], 0, "ASMR_OFF"); C(c[1], 1, "ASMR_LOW"); C(c[2], 2, "ASMR_MEDIUM"); C(c[3], 3, "ASMR_HIGH"); return 4; }, [] { return g_cfg.lightShafts; }, [](int v) { g_cfg.lightShafts = v; return Custom(); }},
     {"ASMR_GOD_RAYS", OnOff, [] { return g_cfg.godRays; }, [](int v) { g_cfg.godRays = v; Custom(); return false; }},   // applies at once (shaders.cpp)
     {"ASMR_PARTICLES", LowMedHigh, [] { return g_cfg.particles; }, [](int v) { g_cfg.particles = v; return Custom(); }},
-    // DRAW DISTANCE is not offered: the PC game never reads it (the launcher's QualitySettings bits 0x30000
-    // have no reader in Game.exe or GameLogic.dll), so the row would change nothing.
+    // The launcher's DRAW DISTANCE is not offered: the PC game never reads it (QualitySettings bits 0x30000 have no
+    // reader in Game.exe or GameLogic.dll). DETAIL DISTANCE is what does it: where the game changes to simpler models
+    // and leaves things out (patches.cpp, LodFrame).
+    {"ASMR_DETAIL_DISTANCE", [](Choice* c) { C(c[0], 0, "ASMR_ORIGINAL"); C(c[1], 1, "ASMR_AUTO"); C(c[2], 150, "ASMR_P_150"); C(c[3], 200, "ASMR_P_200");
+                                             C(c[4], 300, "ASMR_P_300"); C(c[5], 400, "ASMR_P_400"); return 6; },
+        [] { return g_cfg.lodDistance; }, [](int v) { g_cfg.lodDistance = v; return false; }},
+    {"ASMR_SHADOW_DISTANCE", [](Choice* c) { C(c[0], 0, "ASMR_ORIGINAL"); C(c[1], 1, "ASMR_HIGH"); C(c[2], 2, "ASMR_ULTRA"); return 3; },
+        [] { return g_cfg.shadowRange; }, [](int v) { g_cfg.shadowRange = v; return false; }},
     {"ASMR_LOD", [](Choice* c) { C(c[0], 0, "ASMR_NORMAL"); C(c[1], 1, "ASMR_HIGH"); C(c[2], 2, "ASMR_ULTRA"); return 3; },
         [] { return g_cfg.lodBias <= -0.9f ? 2 : g_cfg.lodBias <= -0.4f ? 1 : 0; },
         [](int v) { g_cfg.lodBias = v == 2 ? -1.f : v == 1 ? -0.5f : 0.f; return true; }},
     {"ASMR_CITY_LIFE", LowMedHigh, [] { return g_cfg.cityLife; }, [](int v) { g_cfg.cityLife = v; return Custom(); }},
     {"ASMR_HEAT", OnOff, [] { return g_cfg.heat; }, [](int v) { g_cfg.heat = v; return false; }},
     {"ASMR_HALO", OnOff, [] { return g_cfg.halo; }, [](int v) { g_cfg.halo = v; return Custom(); }},
+    {"ASMR_FILM_GRAIN", OnOff, [] { return g_cfg.gameGrain; }, [](int v) { g_cfg.gameGrain = v; return false; }},
+    {"ASMR_COLOR_GRADING", OnOff, [] { return g_cfg.gameGrading; }, [](int v) { g_cfg.gameGrading = v; return false; }},
+    {"ASMR_FOG", OnOff, [] { return g_cfg.gameFog; }, [](int v) { g_cfg.gameFog = v; return false; }},
     {"ASMR_LENS_FLARE", OnOff, [] { return g_cfg.lensFlare; }, [](int v) { g_cfg.lensFlare = v; return false; }},
     {"ASMR_WEB_RUSH_OVERLAY", OnOff, [] { return g_cfg.webRushOverlay; }, [](int v) { g_cfg.webRushOverlay = v; return false; }},
     {"ASMR_HUD_EDGES", OnOff, [] { return g_cfg.hudEdges; }, [](int v) { g_cfg.hudEdges = v; return false; }},
@@ -217,11 +229,31 @@ template<int B> static int PadChoices(Choice* c) {
 template<int B> static int PadGet() { int m[PAD_MAPPED]; PadMap(m); return m[B]; }
 template<int B> static bool PadSet(int v) { PadMapSet(B, v); return false; }
 #define PAD_ROW(label, b) {label, PadChoices<b>, PadGet<b>, PadSet<b>}
+static int Percents(Choice* c, int from, int to, int step) {
+    int m = 0;
+    for (int p = from; p <= to; p += step) { char k[24]; snprintf(k, 24, "ASMR_P_%d", p); C(c[m++], p, k); }
+    return m;
+}
+static int CamSpeeds(Choice* c) { return Percents(c, 30, 200, 10); }
+static int Deadzones(Choice* c) { return Percents(c, 0, 40, 5); }
 static const Item kController[] = {
     PAD_ROW("ASMR_BTN_JUMP", 0), PAD_ROW("ASMR_BTN_ATTACK", 2), PAD_ROW("ASMR_BTN_WEB_SHOOT", 1), PAD_ROW("ASMR_BTN_DODGE", 3),
     PAD_ROW("ASMR_BTN_WEB_SWING", 7), PAD_ROW("ASMR_BTN_WEB_RUSH", 5), PAD_ROW("ASMR_BTN_WEB_RETREAT", 4),
     PAD_ROW("ASMR_BTN_PHOTO", 6), PAD_ROW("ASMR_BTN_PHONE", 8),
+    // from here on ordinary settings (kPadRows above)
+    {"ASMR_CAM_SPEED_X", CamSpeeds, [] { return (int)lroundf(g_cfg.camSensX * 10.f) * 10; }, [](int v) { g_cfg.camSensX = v / 100.f; return false; }},
+    {"ASMR_CAM_SPEED_Y", CamSpeeds, [] { return (int)lroundf(g_cfg.camSensY * 10.f) * 10; }, [](int v) { g_cfg.camSensY = v / 100.f; return false; }},
+    {"ASMR_INVERT_X", OnOff, [] { return g_cfg.invertX; }, [](int v) { g_cfg.invertX = v; return false; }},
+    {"ASMR_INVERT_Y", OnOff, [] { return g_cfg.invertY; }, [](int v) { g_cfg.invertY = v; return false; }},
+    {"ASMR_STICK_CURVE", [](Choice* c) { C(c[0], 70, "ASMR_FAST"); C(c[1], 100, "ASMR_LINEAR"); C(c[2], 150, "ASMR_PRECISE"); C(c[3], 200, "ASMR_VERY_PRECISE"); return 4; },
+        [] { return (int)lroundf(g_cfg.stickCurve * 100.f); }, [](int v) { g_cfg.stickCurve = v / 100.f; return false; }},
+    {"ASMR_DEADZONE_L", Deadzones, [] { return (int)lroundf(g_cfg.deadzoneL * 100.f); }, [](int v) { g_cfg.deadzoneL = v / 100.f; return false; }},
+    {"ASMR_DEADZONE_R", Deadzones, [] { return (int)lroundf(g_cfg.deadzoneR * 100.f); }, [](int v) { g_cfg.deadzoneR = v / 100.f; return false; }},
+    {"ASMR_VIBRATION", [](Choice* c) { return Percents(c, 0, 200, 10); }, [] { return (int)lroundf(g_cfg.vibration * 100.f); },
+        [](int v) { g_cfg.vibration = v / 100.f; return false; }},
+    {"ASMR_SWAP_AB", OnOff, [] { return g_cfg.swapAB; }, [](int v) { g_cfg.swapAB = v; return false; }},
 };
+static const int kPadRows = 9;             // CONTROLLER rows whose value is a picture of a button
 #undef PAD_ROW
 static const int kPages = 3;                // VIDEO, GRAPHICS, CONTROLLER
 static const Item* PageItems(int pg, int* n) {
@@ -244,17 +276,20 @@ static int ValueString(const Item& it) {
 static void Defaults(int pg) {
     if (pg == 2) {
         PadMapReset();
+        g_cfg.camSensX = g_cfg.camSensY = g_cfg.stickCurve = g_cfg.vibration = 1.f; g_cfg.deadzoneL = g_cfg.deadzoneR = 0.f;
+        g_cfg.invertX = g_cfg.invertY = g_cfg.swapAB = 0;
         SettingsSave();
-        MenuNote("Every button does its own job again.");
+        MenuNote("Every button does its own job again, and the sticks and the vibration are back to the game's.");
         return;
     }
     if (pg == 0) {
         g_cfg.vsync = 1; g_cfg.fpsCap = 0; g_cfg.fov = 0.f; g_cfg.aaMode = 8; g_cfg.taaSharp = 0.5f; g_cfg.fovLockCutscenes = 1; g_cfg.lipSyncMs = 10;
-        g_cfg.camCenter = 1; g_cfg.camCombatCenter = 1; g_cfg.camStandZoom = 1;
+        g_cfg.camCenter = 1; g_cfg.camCombatCenter = 1; g_cfg.camStandZoom = 1; g_cfg.cameraShake = 1; g_cfg.taaFallback = 1;
         g_cfg.motionBlur = 1; g_cfg.dof = 1; g_cfg.bloom = 1; g_cfg.vignetteOn = 0; g_cfg.chromaOn = 0;
     } else {
         SettingsApplyPreset(4); g_cfg.shadowRes = 0; g_cfg.lodBias = 0.f;
         g_cfg.shadowFullBoxes = 1; g_cfg.shadowTapFix = 1;
+        g_cfg.lodDistance = 1; g_cfg.shadowRange = 1; g_cfg.gameGrain = g_cfg.gameGrading = g_cfg.gameFog = 1;
     }
     PatchesUpdate();
     SettingsSave();
@@ -370,6 +405,8 @@ static void ShowExtra(bool on) {
     if (on) for (int s = 0; s < 4; ++s) { SetVis(s_slot[s].opt, s_slot[s].oLeft, true); SetVis(s_slot[s].opt, s_slot[s].oRight, true); }
 }
 
+// CONTROLLER's first rows show a button's picture instead of a word.
+static bool PictureRow(int slot) { return Page() == 2 && s_off[2] + slot < kPadRows; }
 static void Highlight(int slot, bool on) {
     if (slot < 0 || slot >= kSlots) return;
     Row& r = s_slot[slot];
@@ -381,7 +418,7 @@ static void Highlight(int slot, bool on) {
     if (slot >= 4) { PlayAnim(r.opt, r.oText, on ? r.oTextOn : r.oTextOff); PlayAnim(r.opt, r.oPaint, on ? r.oPaintOn : r.oPaintOff); }
     // CONTROLLER: the selected row's value keeps the unselected (white) text colour, so its button picture keeps
     // its own colours on the white brush instead of turning into a black shape
-    if (on && Page() == 2) PlayAnim(r.opt, r.oText, r.oTextOff);
+    if (on && PictureRow(slot)) PlayAnim(r.opt, r.oText, r.oTextOff);
 }
 
 static void PageTexts(int pg) {
@@ -424,6 +461,7 @@ static void Move(int pg, int d) {
     PadMapCommit();
     if (s_off[pg] != oldOff) PageTexts(pg);
     if (newSlot != oldSlot) { Highlight(oldSlot, false); Highlight(newSlot, true); }
+    else if (pg == 2) { Row& r = s_slot[newSlot]; PlayAnim(r.opt, r.oText, PictureRow(newSlot) ? r.oTextOff : r.oTextOn); }   // another kind of row scrolled under the brush
     UiSound(0x10);
     F<float>(0x254) = Cooldown();
 }
@@ -444,7 +482,7 @@ static void Change(int pg, int d) {
     F<float>(0x254) = Cooldown();
     if (restart) MenuNote("This setting takes effect the next time the game starts.");
     static const char* const kPadName[PAD_MAPPED] = {"A", "B", "X", "Y", "LB", "RB", "LT", "RT", "Back"};
-    if (pg == 2) Log("Settings menu: %s on the pad's %s", item.label, kPadName[c[i].v]);
+    if (pg == 2 && s_sel[pg] < kPadRows) Log("Settings menu: %s on the pad's %s", item.label, kPadName[c[i].v]);
     else Log("Settings menu: %s set to %s%s", item.label, c[i].key, restart ? " (after a restart)" : "");
 }
 
@@ -565,7 +603,7 @@ static void __fastcall Hk_State(uint8_t* self, void* edx, int arg) {
     int pg = Page();
     if (self == s_self && pg == 2 && s_tintIn > 0 && --s_tintIn == 0) {
         Row& r = s_slot[s_sel[pg] - s_off[pg]];
-        PlayAnim(r.opt, r.oText, r.oTextOff);
+        if (PictureRow(s_sel[pg] - s_off[pg])) PlayAnim(r.opt, r.oText, r.oTextOff);
     }
     if (self != s_self || pg < 0 || !s_pageShown || TabState() != 0) { o_State(self, edx, arg); return; }
     static bool wasActive = false;

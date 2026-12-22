@@ -5,7 +5,8 @@ Cross-compiled on Linux with MinGW-w64 (i686-w64-mingw32-g++, C++17).
 Dependencies (./get-deps.sh downloads the first three into deps/; build.sh
 also takes IMGUI, MH and SDL from the environment; SMAA is in src/smaa):
   Dear ImGui 1.91.9b   https://github.com/ocornut/imgui
-  SDL2 2.32.10 (MinGW, static, i686)  https://github.com/libsdl-org/SDL
+  SDL 3.4.22 (built by get-deps.sh as a static i686 library with only its
+                       controller parts: needs cmake)  https://github.com/libsdl-org/SDL
   MinHook (6c159f4)    https://github.com/TsudaKageyu/minhook
   DXVK 3.2.1           https://github.com/doitsujin/dxvk  (d3d9 only, built separately;
                        the built d3d9.dll is in ASMReborn/dxvk)
@@ -239,13 +240,28 @@ Design notes
       extent is found (its vertices, read once from managed / readable
       vertex buffers, or the caller's data for DrawPrimitiveUP) and taken
       through its world matrix and the view-projection; a piece whose
-      middle is further out than 0.35 of the 16:9 half width, but not past
-      it (the phone is placed at the real screen edge by the game), gets
-      clip x moved by the room at that side: c0 += (1 - s) c3, s = (16/9) /
-      shape. Text comes from write-only dynamic buffers: a draw that cannot
+      middle is further out than 0.35 of the 16:9 half width gets clip x
+      moved by the room at that side: c0 += (1 - s) c3, s = (16/9) / shape.
+      That includes pieces past the layout's edge (1.15): the small phone is
+      parked at 1.35 when the game hides it, which is on a wider screen.
+      With hudEdges=0 only those move (from 1.02 on). Text comes from write-only dynamic buffers: a draw that cannot
       be read follows the last piece drawn with the same world matrix (this
       frame or the one before), so a tutorial box moves with its icon and
       text; with no such piece its anchor (the world origin) decides
+    - full-width pieces on wider screens (1.15, shaders.cpp): the frozen
+      picture behind the open phone (a HUD camera quad with a picture-size
+      texture, 1.02 of the 16:9 half width) and its flat frame (ps c0e2d41b)
+      are scaled by 1/s, the pause menu's title band (menu camera, 1.31,
+      touching the top) to the picture's width (FullWidthScale); so is any
+      blended mesh within 3 m of the camera that covers the 16:9 part whole,
+      such as the damage tint (ps da5b33d8, its own camera, 1.12; TintDraw)
+    - 2D draws on wider screens (1.15, Hud2DFit): HUD_Quad (d5d67bfc), HUD_2D
+      (12840aa2) and HUD_2DMasked (384997d7) use D3DFVF_XYZRHW corners, in
+      pixels of a picture taken for 16:9; the vertex shader is skipped, so
+      they are drawn with a matching declaration that says POSITION and a
+      copy of the shader with "mul r0, v0, c0 / add o0, r0, c1" (vs_3_0 reads
+      one constant register an instruction: DirectX 9 refuses a mad with
+      two). Their scissor rectangle moves along (the CRIWARE logo has one)
     - debug: the blended-draw list (Ctrl+F3) and its key handling now run at
       Present, so they also work while a tutorial pauses the game; HUD
       groups list each piece's screen position. F8 sweep step 14: the HUD in
@@ -304,9 +320,9 @@ Design notes
     - controllers (1.09, input.cpp): ASMReborn\gamecontrollerdb.txt is the
       Windows part of SDL_GameControllerDB (zlib licence; taken from
       github.com/mdqinc/SDL_GameControllerDB master on 2026-12-16), loaded
-      with SDL_GameControllerAddMappingsFromFile. A joystick with no mapping
+      with SDL_AddGamepadMappingsFromFile. A joystick with no mapping
       and at least 8 buttons and 2 axes gets a generic DirectInput mapping;
-      SDL_JOYDEVICEADDED rescans; an Xbox-type pad is used through SDL when
+      SDL_EVENT_JOYSTICK_ADDED rescans; an Xbox-type pad is used through SDL when
       XInput sees no pad at all
     - Settings hover (1.09, nativemenu.cpp Hk_CEvent): the screen sends event
       0xa8 every frame with the entity under the cursor. In the tab list a
@@ -333,6 +349,55 @@ Design notes
       accumulator (strict "acc > step"). Its four reads of the shared 1/60
       constant 0x869ffc (operands at 0x56c3f2, 0x56c47a, 0x56c4c9, 0x56c4e8)
       point at the mod's step instead: min(frame time x 0.99999, 1/60)
+    - the sky (1.15, shaders.cpp WithoutIfNot): PostFXMainOpaque (Game.exe
+      file offset 0x5a7538) mixes the fog in and leaves out depth 1 with
+      "if !b11 {bFogDome}". DXVK 3.x's shader model 3 translator
+      (dxbc-spirv, sm3_converter.cpp, Converter::handleIf) loads the switch
+      with loadSrc instead of loadSrcModified, so the "not" is lost, the
+      block never runs and the fog covers the sky. Every "if !b#" is
+      written as "if b# else ... endif" when a shader is created (checked:
+      it is the only one of Game.exe's 372 shaders that has it)
+    - steady time (1.15, patches.cpp SteadyStep): the period given to the
+      game is the setting's or the display's when the frames' running
+      average (1/20 a frame) is within 1.5% of it, else the average; the
+      difference to the clock is paid back at 1% of a frame, or 10% of what
+      is owed once that is over a quarter of a frame. Until 1.14 anything
+      within 25% of the setting's period was given exactly that period and
+      at most 1% was paid back: 120 fps at a setting of 144 ran at 84%
+      speed. Single frames that stand out keep their own time; when more
+      than 15% do, the average is used, because the game's logic thread
+      reads the frame time when it gets there, sometimes the same one twice
+      and another never (measured with probe kind 7: ticks x length 9% more
+      than the clock with 2/4/8 ms frames in turn). StepOf splits a late
+      frame into equal physics and logic steps. dbgPresentEvery=N shows
+      only every Nth frame, to run faster than the display
+    - detail distance (1.15, patches.cpp LodFrame / LodAuto): every model
+      picks its step from distance x tan(fov / 2) x the number at 0xb6c5a4;
+      only that number is changed. The renderer's three lists (288, 512 and
+      128 entries, block 0x1c80 at 0x4d19e9) are replaced with 32768 each
+      through the InterlockedIncrement import (0x7e10e0), the frame's item
+      buffer (0xa89c48, 512 KB) with 4 MB, and each view's list of props
+      with a ring of the mod's
+    - the sun's shadow distances (1.15, patches.cpp ShadowRange): the block
+      at camera + 0x390 (four cascades' near / far)
+    - camera shake (1.15, camera.cpp ShakeThread): the shakes are additive
+      camera animations (Common.pkz, CAM_Mov_CameraShake_Additives), each a
+      clip object {0x88A594, name hash, ...} with its keys at +0x5C. Off:
+      all 16 point at the keys of the game's own NoShake. Measured in the
+      chapter 1 boss fight: fast roll 0.2 degrees -> 0.000
+    - camera speed (1.15, camera.cpp StickApply): camera blocks' payload
+      +0x8C / +0x90 (degrees per second, sideways and up / down), in the
+      camera in use +0x3C / +0x40 (radians) and +0x44 / +0x48 (five times
+      that). Only above 100% and while the stick, not the mouse, was used
+      last; below 100% the stick itself is scaled
+    - film grain (1.15, postfx.cpp): with TAA and Temporal SMAA the game's
+      grain (PostFXMain: bGrain, s9, c147 to c149) is left out of the final
+      mix and laid on after the anti-aliasing with the same texture and
+      values. FILM GRAIN off puts the texture's average in its place: the
+      grain also darkens the picture a little
+    - per-frame reads of the game's memory (1.15, hooks.cpp SafeCopy): a
+      copy guarded by the exception handler instead of VirtualQuery and
+      ReadProcessMemory, which took 6% of the render thread
     - game logic ticks (1.14, patches.cpp TickFrame / InstallTickSync,
       tickSync=1): the world object (Game.exe 0xABC200, ticked by 0x5e8bb0
       from 0x4d8cc0) runs its logic in fixed steps: +0x788 the tick length
@@ -373,12 +438,28 @@ Design notes
       Temporal SMAA (which run before the HUD) it is now a plain copy
       (AaRun mode 0, 0.03 ms instead of 0.39 ms), with FXAA the mod's FXAA
       is drawn there (it was the game's FXAA plus the mod's again)
-    - not drawn in the city: the game's SSAO (PostFXSSAO, shader objects
-      0xa89a90 high / 0xa89a94 low, drawn by 0x4fe660 from 0x40ad10) runs
-      only when bit 0x10000 of the render command's flags ([cmd+0x10], read
-      at 0x41c2b1), the quality flags 0x180000 and byte 0xa86a44 & 0x11 are
-      set; the city's commands lack bit 0x10000, so AMBIENT OCCLUSION has no
-      effect there (not changed)
+    - the game's SSAO (PostFXSSAO, shader objects 0xa89a90 high / 0xa89a94
+      low, drawn by 0x4fe660 from 0x40ad10) runs only when bit 0x10000 of
+      the render command's flags ([cmd+0x10], read at 0x41c2b1), the quality
+      flags 0x180000 and byte 0xa86a44 & 0x11 are set. Free roam has the bit
+      (SSAO, two 4-tap blurs and a 3x3 pass, all at full size in A16B16G16R16F
+      with the AO in alpha: about 1.5 ms of a 4K frame); the chapter 1 boss
+      fight does not. 1.14 (shaders.cpp AoLight): the SSAO pass (pixel shader
+      with normalBufferTexObj) and the two blurs (ssaoTexObj) draw into two
+      A8R8G8B8 targets of the mod's (ping-pong; sRGB read/write forced off
+      for them), each next pass reads the mod's copy in place of the game's
+      texture on stage 0, and the s0-only 3x3 pass that follows reads the
+      last one and writes the game's own target, which the lit-scene pass
+      (PostFXMainOpaque, SSAOT) reads as before. If the run ends any other
+      way, the last result is StretchRect'ed into the game's target. 1.55 ->
+      1.01 ms at 4K; the AO is mad_sat'ed into [0, 1], so 8 bits differ by at
+      most 1/255 before the 3x3 average (the lit picture measured the same)
+    - stutter in free roam (perf probe, dbgPerf): the long frames while
+      swinging into new parts of the city are DXVK waiting for fragment
+      shader pipeline libraries (VK_EXT_graphics_pipeline_library, flag 4),
+      22 to 150 ms each on the driver's compiler threads. The driver keeps
+      them: the same swing route in the next session had no long frames
+      (13 before)
     - button pictures (1.14, buttons.cpp): pasting and the mip levels are done
       on one worker thread (Job, Build); the render thread only uploads
       (CreateTexture + LockRect) when a job is done and meanwhile shows the
@@ -394,7 +475,12 @@ Design notes
       0 and around the mod's own passes, with each pass's size, format, draws
       and first pixel shaders (names: FNV-1a of the shaders embedded in
       Game.exe). F10 draws the passes the mod leaves out again, F12 toggles
-      god rays. dxvkHud=2: the longer DXVK HUD
+      god rays. dxvkHud=2: the longer DXVK HUD. With dbgPerf, DXVK logs at
+      info level, every frame's GPU time over 12 ms is logged (timestamps
+      read four frames later), and vkCreateGraphicsPipelines is timed
+      through vulkan-1.dll's vkGetDeviceProcAddr: pipeline parts (libraries),
+      fast links and full pipelines, each one over 10 ms logged with its
+      library kind and DXVK thread
     - cutscene FOV lock (cutscene.cpp): GameLogic's CutscenePlayer objects
       (vtable 0x1047b8c4, events 0x10124210, destructor 0x10121640; state
       byte in a 12-byte record at +0x10 or [+0x10]+12*[+0x0f], 3 = playing;
@@ -552,7 +638,7 @@ Design notes
     - SetTexture of a font texture binds a managed A8R8G8B8 copy: the font
       decoded, each button glyph replaced by the picture of the pad's button
       that does that button's job (input.cpp PadMap) in the pad's style
-      (g_padStyle: SDL_GameControllerGetType, PS3/4/5 PlayStation,
+      (g_padStyle: SDL_GetGamepadType, PS3/4/5 PlayStation,
       Switch Pro / Joy-Con Nintendo, else Xbox; the Xbox pictures are the
       font's own), fitted into the glyph's box, then alpha-weighted box
       filter levels. A few copies per font are cached by style and map; the

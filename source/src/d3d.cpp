@@ -20,6 +20,7 @@ static CreateDevice_t        o_CreateDevice;
 static GetAdapterModeCount_t o_GetAdapterModeCount;
 static EnumAdapterModes_t    o_EnumAdapterModes;
 static Present_t             o_Present;
+extern int64_t g_waitGpu;
 static Reset_t               o_Reset;
 static SCPresent_t           o_SCPresent;
 static int  s_presentDepth = 0;
@@ -163,6 +164,7 @@ static void ClearSides(IDirect3DDevice9* dev) {
 
 void GpuProfPresentStart(IDirect3DDevice9* d);
 void GpuProfPresentEnd(IDirect3DDevice9* d);
+void GpuFrameTimes(IDirect3DDevice9* d);
 static HRESULT WINAPI Hk_Present(IDirect3DDevice9* dev, const RECT* a, const RECT* b, HWND w, const RGNDATA* r) {
     if (s_presentDepth++ == 0) {
         PerfFrame();
@@ -170,9 +172,12 @@ static HRESULT WINAPI Hk_Present(IDirect3DDevice9* dev, const RECT* a, const REC
         { PerfScope pw(PF_FRAMEWORK); LoadingBars(dev); if (s_rendererReady) RendererFrame(dev); }
         PatchesFrame(); MiscFrame();
         GpuProfPresentEnd(dev);
+        GpuFrameTimes(dev);
     }
-    HRESULT hr;
-    { PerfScope pp(PF_PRESENT); hr = o_Present(dev, a, b, w, r); }
+    HRESULT hr = S_OK;
+    // Debug (dbgPresentEvery=2): only every second frame is shown, to run the game faster than the display.
+    static int shown = 0;
+    if (g_cfg.dbgPresentEvery < 2 || ++shown % g_cfg.dbgPresentEvery == 0) { PerfScope pp(PF_PRESENT); int64_t t = PerfNow(); hr = o_Present(dev, a, b, w, r); g_waitGpu += PerfNow() - t; }
     if (s_presentDepth == 1) { PresentReturned(); if (SUCCEEDED(hr)) ClearSides(dev); }
     --s_presentDepth;
     return hr;
@@ -187,7 +192,7 @@ static HRESULT WINAPI Hk_SCPresent(IDirect3DSwapChain9* sc, const RECT* a, const
         MiscFrame();
     }
     HRESULT hr;
-    { PerfScope pp(PF_PRESENT); hr = o_SCPresent(sc, a, b, w, r, f); }
+    { PerfScope pp(PF_PRESENT); int64_t t = PerfNow(); hr = o_SCPresent(sc, a, b, w, r, f); g_waitGpu += PerfNow() - t; }
     if (s_presentDepth == 1) {
         PresentReturned();
         IDirect3DDevice9* dev = nullptr;

@@ -25,7 +25,6 @@ static LARGE_INTEGER s_qpf;
 static int64_t s_nextFrame = 0, s_lastFrame = 0;
 static uint8_t* s_app = nullptr;          // the game's application object (main loop "this")
 static float s_maxDt = 0.1f;
-static float s_timeDebt = 0.f;            // real time minus the time given to the game (steady frame time)
 
 int TargetFps() {
     if (g_cfg.fpsCap > 0) return g_cfg.fpsCap;
@@ -51,11 +50,16 @@ int AutoFps() {
     return hz < 30 ? 60 : hz;
 }
 
+int64_t g_waited = 0, g_waitGpu = 0;     // ticks spent waiting since the last frame: in the limiter, in Present (LodAuto)
 static void PaceFrame() {
     LARGE_INTEGER now; QueryPerformanceCounter(&now);
+    const int64_t entry = now.QuadPart;
     int64_t period = s_qpf.QuadPart / TargetFps();
-    if (s_nextFrame == 0 || now.QuadPart - s_nextFrame > period * 2) s_nextFrame = now.QuadPart;
     int64_t target = s_nextFrame + period;
+    // A frame that is a little late goes out at once and the next ones make up for it. Later than half a period, the
+    // schedule starts over from now, without a wait: until 1.14 a wait of a whole period came with it, so whenever
+    // the PC was just short of the frame rate, one frame about every second took twice as long (a steady stutter).
+    if (s_nextFrame == 0 || now.QuadPart - target > period / 2) target = now.QuadPart;
     for (;;) {
         QueryPerformanceCounter(&now);
         int64_t left = target - now.QuadPart;
@@ -65,6 +69,7 @@ static void PaceFrame() {
         else YieldProcessor();
     }
     s_nextFrame = target;
+    g_waited += now.QuadPart - entry;
 }
 
 static bool Readable(const void* p, size_t n) {
@@ -119,6 +124,36 @@ static void InstallFrameRate() {
     Log("Frame rate: engine timer at %p, application object %p, longest step %.3f s", limiter, app, s_maxDt);
 }
 
+// Steady frame time: frames shown at a steady rate (VSync, the limiter, or simply what the PC manages) are measured a
+// few tenths of a millisecond apart from each other, and the game moves everything by the time it is given. It is given
+// the frames' period instead: the frame rate setting's or the display's when they come at that rate, or else their
+// running average. The difference to the clock is paid back a little at a time (1% of a frame; more when it grows), so
+// the game always keeps real time. Frames that stand out from the others keep their measured time.
+// Until 1.14 the period was always the setting's, and the 1% was all that was ever paid back: a PC (or a 120 Hz
+// display) that gave 120 fps with the setting at 144 ran the whole game at 84% of its speed.
+static float s_avgDt = 0.f;               // the frames' running average length
+static float SteadyStep(float dt) {
+    static float debt = 0.f, oddRate = 0.f; static int lastTarget = 0;
+    float& avg = s_avgDt;
+    const int target = TargetFps();
+    const float set = 1.f / (float)target, disp = 1.f / (float)AutoFps();
+    if (avg <= 0.f || target != lastTarget) { avg = set; debt = 0.f; lastTarget = target; }
+    const bool odd = fabsf(dt - avg) > 0.25f * avg;
+    avg += (dt - avg) * 0.05f;
+    // Now and then: the frame's own time. When every few frames are like that (say, 80 fps on a 120 Hz display, shown for
+    // one refresh and for two in turn) the average again: the game's logic runs on a thread of its own and picks the time
+    // up when it gets there, now and then the same one twice and another never, and with short and long ones in turn
+    // that made the world run up to 9% too fast.
+    oddRate += ((odd ? 1.f : 0.f) - oddRate) * 0.04f;
+    if (odd && oddRate < 0.15f) return dt;
+    float period = fabsf(avg - set) < 0.015f * set ? set : fabsf(avg - disp) < 0.015f * disp ? disp : avg;
+    debt += dt - period;
+    const float lim = std::max(0.01f * period, fabsf(debt) > 0.25f * period ? 0.1f * fabsf(debt) : 0.f);
+    const float c = std::min(std::max(debt, -lim), lim);
+    debt -= c;
+    return period + c;
+}
+
 // Once per presented frame: wait for the frame's time slot, then hand the real frame time to the engine.
 void FovFrame();
 static void PhysicsFrame(float dt);
@@ -148,9 +183,10 @@ static void RenderFlagsFrame() {
 // the resolution (64:27, as 2560x1080, for 21:9).
 int g_aspectApplied = 4;
 float CameraShape() { float a = *(volatile float*)0xb6c6a0; return a > 0.2f && a < 10.f ? a : g_aspect; }
+float WantedShape() { return g_aspectApplied == 5 ? 64.f / 27.f : g_aspectApplied == 6 ? 32.f / 9.f : g_bbW > 0 && g_bbH > 0 ? (float)g_bbW / (float)g_bbH : g_aspect; }
 static void AspectFix() {
     if (!g_cfg.aspectFix || g_bbW <= 0 || g_bbH <= 0 || g_cfg.dbgNoPatches) return;
-    float a = g_aspectApplied == 5 ? 64.f / 27.f : g_aspectApplied == 6 ? 32.f / 9.f : (float)g_bbW / (float)g_bbH;
+    float a = WantedShape();
     volatile float* t = (volatile float*)0xb6c6a0;
     volatile uint8_t* r = (volatile uint8_t*)0xa86288;
     volatile float* r8 = (volatile float*)(r + 8);
@@ -173,14 +209,18 @@ static void AspectDiag() {
 }
 
 void CameraFrame();
+static void LodFrame();
+void SamplerFrame();
 void PatchesFrame() {
     ShadersFrame();
+    SamplerFrame();
     CameraFrame();
     CutsceneFrame();
     AspectFix();
     AspectDiag();
     FovFrame();
     RenderFlagsFrame();
+    LodFrame();
     if (!s_app) return;
     // With VSync on and the frame rate at the display's (the default), VSync alone paces the frames. Timing them
     // with the limiter as well only adds a second clock that is never exactly the display's, whose wait could
@@ -192,21 +232,7 @@ void PatchesFrame() {
     s_lastFrame = now.QuadPart;
     if (dt < 0.001f) dt = 0.001f;
     if (dt > s_maxDt) dt = s_maxDt;
-    // Steady frame time: frames shown at a steady rate (VSync or the limiter) are measured a few tenths of a
-    // millisecond apart from each other, and the game moves everything by the time it is given. It is given
-    // the frame period instead, with the measured difference paid back by at most 1% a frame so the game
-    // never drifts from real time. Frames that really are late keep their measured time.
-    float period = 1.f / (float)TargetFps();
-    if (g_cfg.steadyTime && fabsf(dt - period) < 0.25f * period) {
-        s_timeDebt += dt - period;
-        float c = s_timeDebt;
-        if (c > 0.01f * period) c = 0.01f * period;
-        if (c < -0.01f * period) c = -0.01f * period;
-        s_timeDebt -= c;
-        dt = period + c;
-    } else {
-        s_timeDebt = 0.f;
-    }
+    if (g_cfg.steadyTime) dt = SteadyStep(dt); else s_avgDt = 0.f;
     if (g_dbgFreeze) dt = 1e-5f;               // debug: everything stands still, the picture keeps being drawn
     PhysicsFrame(dt);
     TickFrame(dt);
@@ -502,6 +528,281 @@ static void ProbeOpen() {
     Log("Speed probe %s", s_probe ? "recording to speed.bin" : "could not open speed.bin");
 }
 
+// ------------------------------------------------------------------ the sun's shadow distances (1.15)
+// Every camera has a block of shadow settings at +0x390 (0x88 bytes, its size in the first word; Game.exe 0x4d3900
+// fills the defaults, 0x596ef0 copies in what the level sets): +0x04 the furthest shadow, +0x10 how many cascades,
+// then per cascade (0x14 bytes each) +0x1c near, +0x20 far, +0x24 / +0x28 / +0x2c the smallest things that cast a
+// shadow in it, in metres. 0x4daa30 hands them to the
+// renderer multiplied by tan(vertical field of view / 2), and each cascade's square of the shadow map covers a
+// sphere around its part of the view, so a metre of shadow gets fewer texels the further a cascade reaches.
+// Only these numbers are changed, and only when the game put new ones in (a level, a cutscene, an area).
+struct ShadowBlock { uint32_t size; float maxDist, p08, p0c; uint32_t count, slots; uint8_t rest[0x70]; };
+struct ShadowSeen { DWORD cam; uint8_t game[0x88], ours[0x88]; };
+static ShadowSeen s_shSeen[16]; static int s_shSeenN = 0;
+float g_shSplitDbg[4] = {};               // debug: far distances (m) in place of the setting's, 0 = off
+static inline float& ShF(uint8_t* b, int off) { return *(float*)(b + off); }
+// Debug (dbgPerf, F9 reads them): "offset=value" pairs written into the block (dbgShBlk) or the camera (dbgCam).
+struct DbgPoke { int off; float v; };
+static DbgPoke s_blkPoke[16], s_camPoke[16]; static int s_blkPokeN = 0, s_camPokeN = 0;
+static int ParsePokes(const wchar_t* v, DbgPoke* out) {
+    int n = 0;
+    while (*v && n < 16) {
+        wchar_t* e; int off = (int)wcstol(v, &e, 16);
+        if (*e != L'=') break;
+        float f = (float)wcstod(e + 1, &e);
+        out[n].off = off; out[n++].v = f;
+        while (*e == L';' || *e == L' ') ++e;
+        v = e;
+    }
+    return n;
+}
+void DbgPokesRead() {
+    wchar_t v[512]; std::wstring ini = g_modDir + L"ASMReborn.ini";
+    GetPrivateProfileStringW(L"Debug", L"dbgShBlk", L"", v, 512, ini.c_str()); s_blkPokeN = ParsePokes(v, s_blkPoke);
+    GetPrivateProfileStringW(L"Debug", L"dbgCam", L"", v, 512, ini.c_str()); s_camPokeN = ParsePokes(v, s_camPoke);
+    Log("Debug values: %d in the shadow block, %d in the camera", s_blkPokeN, s_camPokeN);
+}
+static void ShadowWant2(const uint8_t* game, uint8_t* out);
+static void ShadowWant(const uint8_t* game, uint8_t* out) {
+    ShadowWant2(game, out);
+    for (int i = 0; i < s_blkPokeN; ++i) if (s_blkPoke[i].off >= 4 && s_blkPoke[i].off < 0x88) ShF(out, s_blkPoke[i].off) = s_blkPoke[i].v;
+}
+static void ShadowWant2(const uint8_t* game, uint8_t* out) {
+    memcpy(out, game, 0x88);
+    const uint32_t n = *(const uint32_t*)(game + 0x10);
+    // Smaller things cast no shadow in a cascade: under 4 m in the city's third, under 5 m in its fourth, so cars,
+    // people, trees' trunks and everything on the roofs lost theirs 26 m away.
+    static const float kMin[4] = {0.f, 0.f, 0.3f, 1.f};
+    if (g_cfg.shadowRange) for (uint32_t i = 0; i < n && i < 4; ++i) for (int k = 0; k < 3; ++k) {
+        float& v = ShF(out, 0x24 + i * 0x14 + k * 4);
+        if (v > kMin[i]) v = kMin[i];
+    }
+    if (n != 4) return;
+    float f[4], w[4];
+    for (int i = 0; i < 4; ++i) w[i] = f[i] = *(const float*)(game + 0x20 + i * 0x14);
+    const float maxd = *(const float*)(game + 4);
+    if (!(f[0] > 0.f && f[1] > f[0] && f[2] > f[1] && f[3] > f[2])) return;
+    if (g_shSplitDbg[3] > 0.f) for (int i = 0; i < 4; ++i) w[i] = g_shSplitDbg[i];
+    else if (!g_cfg.shadowRange || f[3] < 100.f) return;    // indoors the game's own (short) distances stay
+    else {
+        // The city's cascades end at 1%, 5%, 35% and 90% of the range: the second to third is a step of 7, so
+        // from the end of the second on shadows are coarse. Even steps give every distance the same detail.
+        float end = f[3] * (g_cfg.shadowRange >= 2 ? 1.6f : 1.f), first = f[0] * 1.1f;
+        float step = powf(end / first, 1.f / 3.f);
+        w[0] = first; w[1] = first * step; w[2] = w[1] * step; w[3] = end;
+    }
+    for (int i = 0; i < 4; ++i) {
+        uint8_t* e = out + 0x14 * i;
+        float nearOld = *(const float*)(game + 0x1c + i * 0x14);
+        // near: where the cascade before ends, less the same overlap the game had
+        if (i && f[i - 1] > 0.f) ShF(e, 0x1c) = nearOld * (w[i - 1] / f[i - 1]);
+        ShF(e, 0x20) = w[i];
+    }
+    if (w[3] > f[3] && maxd > 0.f) ShF(out, 4) = maxd * (w[3] / f[3]);
+    if (w[3] > f[3] && *(const float*)(game + 0x70) > 0.f) ShF(out, 0x70) = *(const float*)(game + 0x70) * (w[3] / f[3]);
+}
+static void ShadowBlockLog(const char* what, DWORD cam, const uint8_t* b) {
+    const float* f = (const float*)b; const uint32_t* u = (const uint32_t*)b;
+    Log("Shadow distances (%s, camera %08lX): furthest %.5g m, %u cascades, slots %08X, +08 %.5g +0c %.5g +70 %.5g +74 %.5g +78 %.5g +7c %u %u %u", what, cam,
+        f[1], u[4], u[5], f[2], f[3], f[0x70 / 4], f[0x74 / 4], f[0x78 / 4], u[0x7c / 4], u[0x80 / 4], u[0x84 / 4]);
+    for (uint32_t i = 0; i < u[4] && i < 4; ++i)
+        Log("  cascade %u: %.5g to %.5g m, smallest caster %.5g %.5g %.5g m", i, f[(0x1c + i * 0x14) / 4], f[(0x20 + i * 0x14) / 4], f[(0x24 + i * 0x14) / 4], f[(0x28 + i * 0x14) / 4], f[(0x2c + i * 0x14) / 4]);
+}
+static void ShadowRange(DWORD cam) {
+    uint8_t* b = (uint8_t*)(uintptr_t)(cam + 0x390);
+    if (*(uint32_t*)b != 0x88) return;
+    ShadowSeen* e = nullptr;
+    for (int i = 0; i < s_shSeenN; ++i) if (s_shSeen[i].cam == cam) e = &s_shSeen[i];
+    bool fresh = false;
+    if (!e) {
+        e = &s_shSeen[s_shSeenN < 16 ? s_shSeenN++ : (int)(cam >> 4 & 15)];
+        e->cam = cam; memset(e->ours, 0, 0x88); fresh = true;
+    }
+    if (fresh || memcmp(b, e->ours, 0x88)) { memcpy(e->game, b, 0x88); fresh = true; }   // the game's own values, new
+    uint8_t want[0x88];
+    ShadowWant(e->game, want);
+    if (memcmp(b, want, 0x88)) memcpy(b, want, 0x88);
+    if (memcmp(e->ours, want, 0x88)) {
+        memcpy(e->ours, want, 0x88);
+        static int logged = 0;
+        if (logged < 24) { ++logged; if (fresh) ShadowBlockLog("the game's", cam, e->game); if (memcmp(e->game, want, 0x88)) ShadowBlockLog("changed to", cam, want); }
+    }
+}
+
+// ------------------------------------------------------------------ level of detail distance (1.15)
+// Everything the game draws picks its detail (four steps of simpler models, and in the city the flat far blocks) from
+// its distance times one factor per view: tan(field of view / 2) times the number at 0xb6c5a4 (Game.exe 0x538d30).
+// So a wider field of view brings the simpler models nearer (at 120 degrees almost twice as near), and that one
+// number moves every step at once. Only it is changed; the game's value is kept and put back with lodDistance=0.
+static float s_lodGame = 0.f, s_lodOurs = 0.f;
+static bool s_bigLists = false;            // the renderer's lists have the room for it (InstallLists)
+static void ListStats();
+static float s_lodNow = 1.f;
+// Automatic: as much detail as the PC has time for. Drawing more of the city costs the render thread most, so first
+// comes the part of a frame it was busy (did not wait, for the limiter or in Present). Above 92% of the frame's time
+// the distance shrinks at once, below 75% it grows by a fifth a second, between them it stays, so nothing swims while
+// you stand. Frames that come late while the processor has time to spare are the graphics card's: then the distance
+// comes down as well, faster the later they are, but no further than 1.5 times, and does not go back up to where that
+// began for a while. How long Present waits is no sign of that: it also grows and shrinks with the limiter drifting
+// against the display. Nor is a graphics card that is busy all frame long while nothing is late: it lowers its clock
+// until it is.
+static float LodAuto() {
+    static int64_t last = 0;
+    static float m = 1.5f, load = 0.5f, frame = 0.f, top = 4.f;
+    LARGE_INTEGER now; QueryPerformanceCounter(&now);
+    float dt = last ? (float)((double)(now.QuadPart - last) / (double)s_qpf.QuadPart) : 0.f;
+    float limiter = (float)((double)g_waited / (double)s_qpf.QuadPart), present = (float)((double)g_waitGpu / (double)s_qpf.QuadPart);
+    last = now.QuadPart; g_waited = g_waitGpu = 0;
+    if (dt <= 0.f || dt > 0.1f) return m;              // loading
+    const float period = 1.f / (float)TargetFps();
+    frame = frame <= 0.f ? dt : frame + (dt - frame) * 0.1f;
+    float l = std::max(dt - limiter - present, 0.f) / std::max(period, frame);
+    load += (l - load) * (l > load ? 0.25f : 0.06f);
+    const float behind = frame / period - 1.f;
+    bool late = behind > 0.05f;
+    // a jump in the work (the camera turns from a wall to the whole city): two frames in a row well over their time
+    // take it down in one go, at most once in 60 ms so the next frames can show what it did
+    static int over = 0; static float since = 1.f;
+    over = l > 1.1f ? over + 1 : 0; since += dt;
+    if (over >= 2 && since > 0.06f && m > 1.f) { m *= std::min(std::max(0.95f / l, 0.5f), 0.95f); since = 0.f; over = 0; load = 0.9f; }
+    top = std::min(top * (1.f + 0.02f * dt), 4.f);
+    if (load > 0.92f) m *= expf(-dt * (load > 1.05f || late ? 6.f : 2.f));
+    else if (behind > 0.015f) { if (m > 1.5f) { m = std::max(m * expf(-dt * std::min(std::max(behind * 10.f, 0.35f), 4.f)), 1.5f); top = m; } }
+    else if (load < 0.75f && behind < 0.01f) m *= 1.f + 0.2f * dt;
+    m = std::min(std::max(m, 1.f), top);
+    return m;
+}
+static void LodFrame() {
+    if (!s_app) return;
+    volatile float* g = (volatile float*)0xb6c5a4;
+    float v = *g;
+    if (!(v > 0.01f && v < 100.f)) return;
+    if (v != s_lodOurs) { s_lodGame = v; static int n = 0; if (n < 8) { ++n; Log("Level of detail factor: the game's %.5g", v); } }
+    float want = s_lodGame, k = 1.f;
+    float automatic = LodAuto();
+    if (s_bigLists) k = g_cfg.lodDistance <= 0 ? 1.f : g_cfg.lodDistance < 50 ? automatic : std::min(g_cfg.lodDistance, 1000) * 0.01f;
+    want = s_lodGame / k;
+    if (want != v) *g = want;
+    static int logged = -1;
+    if (logged != g_cfg.lodDistance) { logged = g_cfg.lodDistance; Log("Detail distance: %s%.0f%% of the game's (setting %d; the field of view alone shrinks it to %.0f%%)", g_cfg.lodDistance > 0 && g_cfg.lodDistance < 50 ? "automatic, now " : "", k * 100.f, logged, 100.f / std::max((float)s_fovK, 1.f)); }
+    s_lodNow = k;
+    s_lodOurs = want;
+    ListStats();
+}
+
+// The renderer (Game.exe 0xb5c544) gathers what it draws in lists it takes from one block of 0x1c80 bytes each frame
+// (0x4d1960): 288 slots for the city's detailed objects (+0xdc, count +0xe0), 512 for its far blocks (+0xe4, +0xe8),
+// 128 for the rest (+0xec, +0xf0), counted over the picture and every shadow cascade. Nothing checks for the end:
+// more detail in view than that writes over what comes after the block. Every append first counts up with InterlockedIncrement and then
+// reads the list's address, so the import is replaced by one that points these three lists at large buffers of the
+// mod's before it counts.
+static const DWORD kRenderer = 0xb5c544;
+static const int kListN = 32768;
+static void* s_list[3][kListN];
+static volatile LONG s_itemsMax = 0;
+// Each view (the picture, every shadow cascade) also has lists for every loaded part of the city, with one slot per
+// object (0x4bf7a0). The list of attached props (+0x70, count +0x74, filled at 0x621120) can get two or three entries
+// per object, so with much detail in view it could run over into the next view's lists.
+// It moves to a ring of the mod's with four slots per object the first time it is counted up in a frame. The other
+// lists get one entry per object; how full they get is only watched (dbgPerf).
+static const DWORD kRing = 12u << 20;
+static uint8_t* s_ring = nullptr;
+static volatile LONG s_ringAt = 0, s_ringTotal = 0;
+struct ViewList { DWORD ret; int next, size; const char* name; };
+static const ViewList kViewLists[7] = {       // the append's return address; the next list's address and an entry's size
+    {0x5cae1e, 0x34 - 0x2c, 12, "far"}, {0x544d36, 0x40 - 0x38, 12, "far 2"}, {0x5c6411, 0x4c - 0x44, 12, "parts"}, {0x51ca21, 0x58 - 0x50, 12, "parts 2"},
+    {0x433896, 0x64 - 0x5c, 16, "tiles"}, {0x4465a2, 0x70 - 0x68, 12, "singles"}, {0x621192, 0x7c - 0x74, 12, "props"}};
+static volatile LONG s_viewFull[7];           // the fullest each kind of list has been, in % of the game's room
+// Everything visible goes through one buffer a frame (0xa89c48 its address, 0xa89c4c how much is used, 0xa89c50 its
+// size: 512 KB, 32768 items). A job that finds it full gives its piece back by subtracting it, but another job may
+// have taken a piece behind it by then: the next piece then lies over that one, and the game reads coordinates where
+// it wrote pointers (the crashes at 0x5f4fdf, 0x5f489b and 0x58170c, each as the camera jumped to a view with more in
+// it). Before the first piece is taken in a frame the buffer is replaced by one of 4 MB.
+static const DWORD kItemsRoom = 4u << 20;
+static uint8_t* s_items = nullptr;
+static inline void ItemsRoom() {
+    DWORD volatile* v = (DWORD volatile*)0xa89c48;
+    LONG used = (LONG)v[1];
+    if (used > s_itemsMax) s_itemsMax = used;
+    if (v[2] != 0x80000 || !s_items) return;     // another pass with its own small buffer, or already ours
+    v[0] = (DWORD)(uintptr_t)s_items;            // the address first: a piece already taken fits either buffer
+    v[2] = kItemsRoom;
+}
+static LONG WINAPI ListIncrement(LONG volatile* p) {
+    DWORD o = (DWORD)(uintptr_t)p - (kRenderer + 0xe0);
+    if (o <= 0x10 && !(o & 7)) {
+        void* volatile* list = (void* volatile*)((uintptr_t)p - 4);
+        if (*list != s_list[o >> 3]) *list = s_list[o >> 3];
+        ItemsRoom();
+        return InterlockedIncrement(p);
+    }
+    if (o + 0x30 < 0x30 && !(o & 7)) ItemsRoom();       // the six lists before those three
+    DWORD ret = (DWORD)(uintptr_t)__builtin_return_address(0);
+    if (ret == 0x621192 && s_ring) {
+        void* volatile* list = (void* volatile*)((uintptr_t)p - 4);
+        uint8_t* cur = (uint8_t*)*list;
+        if ((DWORD)(cur - s_ring) >= kRing) {
+            uint8_t* next = *(uint8_t* volatile*)((uintptr_t)p + (0x7c - 0x74));
+            DWORD room = (DWORD)(next - cur);                      // the game's: one 12-byte entry per object
+            if (cur && next > cur && room < 0x40000) {
+                DWORD need = room * 4 + 64;
+                LONG at;
+                for (;;) {
+                    at = s_ringAt;
+                    LONG from = (DWORD)at + need > kRing ? 0 : at;
+                    if (InterlockedCompareExchange(&s_ringAt, from + (LONG)need, at) == at) { at = from; break; }
+                }
+                InterlockedExchangeAdd(&s_ringTotal, (LONG)need);
+                InterlockedCompareExchangePointer(list, s_ring + at, cur);   // a second thread here first: its place stays
+            }
+        }
+    }
+    LONG n = InterlockedIncrement(p);
+    if (g_cfg.dbgPerf) for (int i = 0; i < 7; ++i) if (kViewLists[i].ret == ret) {
+        // the props' own list is moved: its room is known from the list after it and the one before
+        const uint8_t* b = *(const uint8_t* const*)((uintptr_t)p - 4); const uint8_t* e = *(const uint8_t* const*)((uintptr_t)p + kViewLists[i].next);
+        if (i == 6) { b = *(const uint8_t* const*)((uintptr_t)p + (0x64 - 0x74)); e = nullptr; }
+        LONG room = i == 6 ? 0 : (LONG)(e - b) / kViewLists[i].size;
+        if (i == 6) { const uint8_t* c = *(const uint8_t* const*)((uintptr_t)p + (0x7c - 0x74)); room = (LONG)(c - b) / 24; }   // +0x64 and +0x70 have the same room
+        if (room > 0 && room < 100000) { LONG f = n * 100 / room; if (f > s_viewFull[i]) s_viewFull[i] = f; }
+        break;
+    }
+    return n;
+}
+static void InstallLists() {
+    void** imp = (void**)0x7e10e0;
+    void* real = (void*)GetProcAddress(GetModuleHandleA("kernel32.dll"), "InterlockedIncrement");
+    // the renderer's block: push 0x1c80 at 0x4d19e9, the first append at 0x590e33 (add ecx,0xe0; push; mov; call import)
+    static const uint8_t sig1[5] = {0x68, 0x80, 0x1C, 0x00, 0x00}, sig2[6] = {0x81, 0xC1, 0xE0, 0x00, 0x00, 0x00};
+    if (!Readable(imp, 4) || !Readable((void*)0x4d19e9, 5) || !Readable((void*)0x590e33, 16) || memcmp((void*)0x4d19e9, sig1, 5) || memcmp((void*)0x590e33, sig2, 6)) {
+        Log("Draw lists: code not as expected, left alone (the detail distance stays the game's)"); return;
+    }
+    if (*imp != real) { Log("Draw lists: the import is %p, not kernel32's %p, left alone (the detail distance stays the game's)", *imp, real); return; }
+    s_ring = (uint8_t*)VirtualAlloc(nullptr, kRing, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    s_items = (uint8_t*)VirtualAlloc(nullptr, kItemsRoom + 0x1000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    if (!s_ring || !s_items) { Log("Draw lists: no memory, left alone"); return; }
+    void* h = (void*)&ListIncrement;
+    s_bigLists = WriteMem(imp, &h, 4);
+    Log("Draw lists: %s", s_bigLists ? "room for 32768 objects each instead of 288, 512 and 128" : "could not be changed");
+}
+static void ListStats() {
+    if (!g_cfg.dbgPerf) return;
+    static int mx[9] = {}, frames = 0; static DWORD t0 = 0;
+    ++frames;
+    for (int i = 0; i < 9; ++i) { int v = *(volatile int*)(uintptr_t)(kRenderer + 0xb0 + i * 8); if (v > mx[i]) mx[i] = v; }
+    DWORD now = GetTickCount();
+    if (now - t0 < 5000) return;
+    if (t0) Log("Draw lists, most in 5 s: detailed %d (the game's room 288), far %d (512), other %d (128); culling %d %d %d %d %d (128 each) %d (256); items %ld of 32768", mx[6], mx[7], mx[8],
+                mx[0], mx[1], mx[2], mx[3], mx[4], mx[5], InterlockedExchange(&s_itemsMax, 0) / 16);
+    if (t0) {
+        char b[256]; int w = 0;
+        for (int i = 0; i < 7; ++i) w += snprintf(b + w, sizeof(b) - w, " %s %ld%%", kViewLists[i].name, InterlockedExchange(&s_viewFull[i], 0));
+        Log("Draw lists of a view, fullest in 5 s:%s; detail distance %.0f%% now; moved %ld KB a frame", b, s_lodNow * 100.f, InterlockedExchange(&s_ringTotal, 0) / 1024 / std::max(frames, 1));
+    }
+    frames = 0;
+    memset(mx, 0, sizeof(mx)); t0 = now;
+}
+
 static volatile DWORD s_worldView = 0, s_worldCam = 0;
 volatile float g_camM[16];                  // the world camera's matrix (camera + 0x30), newest
 volatile LONG g_camSeq = 0;
@@ -518,6 +819,8 @@ extern "C" void __cdecl AsmrFovForCamera(float* v, DWORD cam, DWORD ret, DWORD v
             }
         }
         s_worldView = view; s_worldCam = cam;
+        for (int i = 0; i < s_camPokeN; ++i) if (s_camPoke[i].off >= 0x10 && s_camPoke[i].off < 0x390) *(float*)(uintptr_t)(cam + s_camPoke[i].off) = s_camPoke[i].v;
+        ShadowRange(cam);
         const float* m = (const float*)(uintptr_t)(cam + 0x30);
         for (int i = 0; i < 16; ++i) g_camM[i] = m[i];
         InterlockedIncrement(&g_camSeq);
@@ -585,8 +888,17 @@ static void FovPatch(bool on) {
 // addresses in the instructions change.
 static float s_physStep = 1.f / 60.f;
 static bool s_physPatched = false;
+// How long the world's and the physics' steps are this frame: the whole frame, or for a frame that took much longer
+// than the others (and at less than 60 fps) equal parts of it. The game was made for steps of one length (1/60 s):
+// with one long step for every late frame, jumps came out up to 10% short when the frame times were very uneven.
+static float StepOf(float dt) {
+    int n = 1;
+    if (s_avgDt > 0.f) n = (int)(dt / s_avgDt + 0.5f);
+    n = std::max(n, (int)ceilf(dt * 60.f - 0.01f));
+    return dt / (float)std::min(std::max(n, 1), 8);
+}
 static void PhysicsFrame(float dt) {
-    if (s_physPatched) s_physStep = g_cfg.physSync ? std::min(dt * 0.99999f, 1.f / 60.f) : 1.f / 60.f;
+    if (s_physPatched) s_physStep = g_cfg.physSync ? std::min(StepOf(dt) * 0.99999f, 1.f / 60.f) : 1.f / 60.f;
 }
 static void InstallPhysics() {
     if (!g_cfg.physSync) return;
@@ -620,7 +932,7 @@ static volatile float* const kTickLen = (volatile float*)0xabc988;
 static void TickFrame(float dt) {
     if (s_tickPatched) {
         bool on = g_cfg.tickSync != 0;
-        float want = on ? std::min(dt * 0.999999f, 1.f / 60.f) : 1.f / 60.f;   // a millionth short: a double tick every two hours at most
+        float want = on ? std::min(StepOf(dt) * 0.999999f, 1.f / 60.f) : 1.f / 60.f;   // a millionth short: a double tick every two hours at most
         float cur = *kTickLen;
         // only while the world's tick is the game's 1/60 or what the mod set last (the world sets it when it starts)
         if (cur == 1.f / 60.f || cur == s_tickStep) { s_tickStep = want; *kTickLen = want; }
@@ -676,9 +988,9 @@ static void ApplyPresets(float k) {
     for (auto& p : s_presets) {
         float cur;
         SIZE_T got = 0;
-        if (!ReadProcessMemory(GetCurrentProcess(), p.fov, &cur, 4, &got) || got != 4) { p.fov = nullptr; continue; }
-        if (cur != p.written) { p.fov = nullptr; continue; }      // the block was freed or reused
+        if (!SafeCopy(&cur, p.fov, 4) || cur != p.written) { p.fov = nullptr; continue; }      // the block was freed or reused
         float v = ScaledDeg(p.orig, k);
+        if (v == cur) continue;
         if (WriteProcessMemory(GetCurrentProcess(), p.fov, &v, 4, &got) && got == 4) p.written = v;
     }
     s_presets.erase(std::remove_if(s_presets.begin(), s_presets.end(), [](const Preset& p) { return !p.fov; }), s_presets.end());
@@ -905,6 +1217,7 @@ void PatchesInstall() {
     QueryPerformanceFrequency(&s_qpf);
     InstallShadowSize();
     InstallPhysics();
+    InstallLists();
     InstallTickSync();
     InstallFrameRate();
     InstallCutsceneClock();

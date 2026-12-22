@@ -283,12 +283,12 @@
   "es": "DISTANCIA DE DIBUJADO"
  },
  "ASMR_LOD": {
-  "en": "LEVEL OF DETAIL",
-  "fr": "NIVEAU DE DÉTAIL",
-  "de": "DETAILSTUFE",
-  "it": "LIVELLO DI DETTAGLIO",
-  "ru": "УРОВЕНЬ ДЕТАЛИЗАЦИИ",
-  "es": "NIVEL DE DETALLE"
+  "en": "TEXTURE SHARPNESS",
+  "fr": "NETTETÉ DES TEXTURES",
+  "de": "TEXTURSCHÄRFE",
+  "it": "NITIDEZZA TEXTURE",
+  "ru": "ЧЁТКОСТЬ ТЕКСТУР",
+  "es": "NITIDEZ DE TEXTURAS"
  },
  "ASMR_CITY_LIFE": {
   "en": "CITY LIFE DENSITY",
@@ -1036,5 +1036,186 @@
  },
  "ASMR_PAD_BACK": {
   "en": "؈"
+ },
+ "ASMR_DETAIL_DISTANCE": {
+  "en": "DETAIL DISTANCE",
+  "fr": "DISTANCE DES DÉTAILS",
+  "de": "DETAILENTFERNUNG",
+  "it": "DISTANZA DETTAGLI",
+  "ru": "ДАЛЬНОСТЬ ДЕТАЛЕЙ",
+  "es": "DISTANCIA DE DETALLE"
+ },
+ "ASMR_SHADOW_DISTANCE": {
+  "en": "SHADOW DISTANCE",
+  "fr": "DISTANCE DES OMBRES",
+  "de": "SCHATTENENTFERNUNG",
+  "it": "DISTANZA OMBRE",
+  "ru": "ДАЛЬНОСТЬ ТЕНЕЙ",
+  "es": "DISTANCIA DE SOMBRAS"
+ },
+ "ASMR_FILM_GRAIN": {
+  "en": "FILM GRAIN",
+  "fr": "GRAIN DE FILM",
+  "de": "FILMKORN",
+  "it": "GRANA PELLICOLA",
+  "ru": "ЗЕРНИСТОСТЬ",
+  "es": "GRANO DE PELÍCULA"
+ },
+ "ASMR_COLOR_GRADING": {
+  "en": "COLOR GRADING",
+  "fr": "ÉTALONNAGE COULEUR",
+  "de": "FARBKORREKTUR",
+  "it": "CORREZIONE COLORE",
+  "ru": "ЦВЕТОКОРРЕКЦИЯ",
+  "es": "CORRECCIÓN DE COLOR"
+ },
+ "ASMR_FOG": {
+  "en": "FOG",
+  "fr": "BROUILLARD",
+  "de": "NEBEL",
+  "it": "NEBBIA",
+  "ru": "ТУМАН",
+  "es": "NIEBLA"
+ },
+ "ASMR_CAMERA_SHAKE": {
+  "en": "CAMERA SHAKE",
+  "fr": "TREMBLEMENT CAMÉRA",
+  "de": "KAMERAWACKELN",
+  "it": "VIBRAZIONE CAMERA",
+  "ru": "ТРЯСКА КАМЕРЫ",
+  "es": "TEMBLOR DE CÁMARA"
+ },
+ "ASMR_TAA_SMAA": {
+  "en": "SMAA IN TAA",
+  "fr": "SMAA DANS TAA",
+  "de": "SMAA IN TAA",
+  "it": "SMAA NEL TAA",
+  "ru": "SMAA В TAA",
+  "es": "SMAA EN TAA"
+ },
+ "ASMR_CAM_SPEED_X": {
+  "en": "CAMERA SPEED X",
+  "fr": "VITESSE CAMÉRA X",
+  "de": "KAMERATEMPO X",
+  "it": "VELOCITÀ CAMERA X",
+  "ru": "СКОРОСТЬ КАМЕРЫ X",
+  "es": "VELOCIDAD CÁMARA X"
+ },
+ "ASMR_CAM_SPEED_Y": {
+  "en": "CAMERA SPEED Y",
+  "fr": "VITESSE CAMÉRA Y",
+  "de": "KAMERATEMPO Y",
+  "it": "VELOCITÀ CAMERA Y",
+  "ru": "СКОРОСТЬ КАМЕРЫ Y",
+  "es": "VELOCIDAD CÁMARA Y"
+ },
+ "ASMR_INVERT_X": {
+  "en": "INVERT CAMERA X",
+  "fr": "INVERSER CAMÉRA X",
+  "de": "KAMERA X UMKEHREN",
+  "it": "INVERTI CAMERA X",
+  "ru": "ИНВЕРСИЯ КАМЕРЫ X",
+  "es": "INVERTIR CÁMARA X"
+ },
+ "ASMR_INVERT_Y": {
+  "en": "INVERT CAMERA Y",
+  "fr": "INVERSER CAMÉRA Y",
+  "de": "KAMERA Y UMKEHREN",
+  "it": "INVERTI CAMERA Y",
+  "ru": "ИНВЕРСИЯ КАМЕРЫ Y",
+  "es": "INVERTIR CÁMARA Y"
+ },
+ "ASMR_DEADZONE_L": {
+  "en": "LEFT STICK DEADZONE",
+  "fr": "ZONE MORTE GAUCHE",
+  "de": "TOTZONE LINKS",
+  "it": "ZONA MORTA SINISTRA",
+  "ru": "МЁРТВАЯ ЗОНА ЛЕВАЯ",
+  "es": "ZONA MUERTA IZQUIERDA"
+ },
+ "ASMR_DEADZONE_R": {
+  "en": "RIGHT STICK DEADZONE",
+  "fr": "ZONE MORTE DROITE",
+  "de": "TOTZONE RECHTS",
+  "it": "ZONA MORTA DESTRA",
+  "ru": "МЁРТВАЯ ЗОНА ПРАВАЯ",
+  "es": "ZONA MUERTA DERECHA"
+ },
+ "ASMR_STICK_CURVE": {
+  "en": "STICK RESPONSE",
+  "fr": "COURBE DE RÉPONSE",
+  "de": "STICK-KENNLINIE",
+  "it": "RISPOSTA LEVETTA",
+  "ru": "ОТКЛИК СТИКА",
+  "es": "RESPUESTA DEL STICK"
+ },
+ "ASMR_FAST": {
+  "en": "FAST",
+  "fr": "RAPIDE",
+  "de": "SCHNELL",
+  "it": "RAPIDA",
+  "ru": "БЫСТРЫЙ",
+  "es": "RÁPIDA"
+ },
+ "ASMR_LINEAR": {
+  "en": "LINEAR",
+  "fr": "LINÉAIRE",
+  "de": "LINEAR",
+  "it": "LINEARE",
+  "ru": "ЛИНЕЙНЫЙ",
+  "es": "LINEAL"
+ },
+ "ASMR_PRECISE": {
+  "en": "PRECISE",
+  "fr": "PRÉCISE",
+  "de": "PRÄZISE",
+  "it": "PRECISA",
+  "ru": "ТОЧНЫЙ",
+  "es": "PRECISA"
+ },
+ "ASMR_VERY_PRECISE": {
+  "en": "VERY PRECISE",
+  "fr": "TRÈS PRÉCISE",
+  "de": "SEHR PRÄZISE",
+  "it": "MOLTO PRECISA",
+  "ru": "ОЧЕНЬ ТОЧНЫЙ",
+  "es": "MUY PRECISA"
+ },
+ "ASMR_VIBRATION": {
+  "en": "VIBRATION",
+  "fr": "VIBRATION",
+  "de": "VIBRATION",
+  "it": "VIBRAZIONE",
+  "ru": "ВИБРАЦИЯ",
+  "es": "VIBRACIÓN"
+ },
+ "ASMR_SWAP_AB": {
+  "en": "SWAP A / B (NINTENDO)",
+  "fr": "INVERSER A / B (NINTENDO)",
+  "de": "A / B TAUSCHEN (NINTENDO)",
+  "it": "SCAMBIA A / B (NINTENDO)",
+  "ru": "ПОМЕНЯТЬ A / B (NINTENDO)",
+  "es": "CAMBIAR A / B (NINTENDO)"
+ },
+ "ASMR_P_5": {
+  "en": "5%"
+ },
+ "ASMR_P_15": {
+  "en": "15%"
+ },
+ "ASMR_P_25": {
+  "en": "25%"
+ },
+ "ASMR_P_35": {
+  "en": "35%"
+ },
+ "ASMR_P_300": {
+  "en": "300%"
+ },
+ "ASMR_P_400": {
+  "en": "400%"
+ },
+ "ASMR_R_7680X4320": {
+  "en": "7680 X 4320"
  }
 }

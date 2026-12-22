@@ -54,10 +54,11 @@ static void LoadReal() {
         CreateDirectoryW(logs.c_str(), nullptr);
         SetEnvironmentVariableW(L"DXVK_CONFIG_FILE", conf.c_str());
         SetEnvironmentVariableW(L"DXVK_LOG_PATH", logs.c_str());
-        SetEnvironmentVariableW(L"DXVK_LOG_LEVEL", L"warn");
+        SetEnvironmentVariableW(L"DXVK_LOG_LEVEL", g_cfg.dbgPerf ? L"info" : L"warn");   // info: what DXVK found (debug)
         if (g_cfg.dxvkHud) SetEnvironmentVariableW(L"DXVK_HUD", g_cfg.dxvkHud == 2 ? L"fps,frametimes,gpuload,memory,allocations,drawcalls,submissions,pipelines,compiler"
                                                                               : L"devinfo,fps,frametimes,gpuload,memory,api");
         std::wstring p = g_modDir + L"dxvk\\d3d9.dll";
+        PerfHookVulkan();
         s_real = LoadLibraryW(p.c_str());
         if (s_real) {
             g_usingDxvk = true;
