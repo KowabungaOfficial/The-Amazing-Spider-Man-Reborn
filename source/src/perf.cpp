@@ -9,6 +9,7 @@
 #include <vector>
 
 volatile LONG g_perfOn = 0;
+int g_perfCount[PF_BIND + 1];                // draws and binds in this frame (the render thread's)
 static LARGE_INTEGER s_f;
 static volatile LONG64 s_t[PF_N], s_b[PF_N];
 static volatile LONG s_n[PF_N];
@@ -33,7 +34,7 @@ static int s_hitches = 0;
 void PerfInit() {
     if (!g_cfg.dbgPerf) return;
     QueryPerformanceFrequency(&s_f);
-    g_perfOn = 1;
+    g_perfOn = g_cfg.dbgPerf;
     Log("Perf probe on: hitches and 5-second summaries in this log");
 }
 
@@ -51,6 +52,7 @@ void PerfFrame() {
     for (int c = 0; c < PF_N; ++c) {
         r.t[c] = (float)(InterlockedExchange64(&s_t[c], 0) * k);
         r.n[c] = InterlockedExchange(&s_n[c], 0);
+        if (c <= PF_BIND) { r.n[c] = g_perfCount[c]; g_perfCount[c] = 0; }
         r.b[c] = InterlockedExchange64(&s_b[c], 0);
     }
     r.t[PF_DRAWMOD] -= r.t[PF_DRAW];   // the mod's share of the draw hooks (the draws themselves are PF_DRAW)

@@ -16,8 +16,7 @@
 #include <math.h>
 
 static bool ReadMem(const void* p, void* out, size_t n) {
-    SIZE_T got = 0;
-    return ReadProcessMemory(GetCurrentProcess(), p, out, n, &got) && got == n;
+    return SafeCopy(out, p, n);
 }
 static bool WriteMemF(void* p, float v) {
     SIZE_T got = 0;
@@ -34,6 +33,12 @@ static const uintptr_t kCamTable = 0xAE31A4;
 struct CamId { uint32_t id; const char* name; int kind; };   // kind 0 on foot, 1 fights
 static const CamId kCamIds[] = {{0xD086C7DD, "CameraGround", 0}, {0x38C201D4, "CameraGroundHunter", 0}, {0x498F7284, "CameraCombat", 1}};
 static bool s_tableOk = false, s_tableChecked = false;
+// Camera shake. The shakes are short animations added to the camera (Common.pkz, CAM_Mov_CameraShake_Additives: Tiny,
+// Small, Medium ... MegaRumbleOfDeath, and NoShake). A block in the same table says which one belongs to each of the ten
+// strengths the game asks for: ten entries of 0x18 bytes from data + 0x18 {0x18, 0x7F324668, 0, strength, animation it
+// starts with, animation it repeats}. Switched off, every entry names NoShake.
+static const uint32_t kShakeId = 0xAE307987, kNoShake = 0x48E4B7E2, kShakeMark = 0x7F324668;
+static const int kShakeN = 10;
 
 // Is this the Game.exe the address is for? Its loader passes the table's address in ecx (mov ecx,0xAE31A4).
 static bool TableKnown() {
@@ -62,6 +67,7 @@ static int TableBlocks(TBlock* out, int max, bool want) {
             if (take && want) {
                 take = false;
                 for (const CamId& c : kCamIds) if (c.id == ent[2]) take = true;
+                if (ent[2] == kShakeId) take = true;
             }
             if (take) { out[n].data = (uint8_t*)(uintptr_t)ent[0]; out[n].id = ent[2]; ++n; }
             e = ent[3];
@@ -178,6 +184,30 @@ static void LiveQueue(const std::vector<LiveJob>& jobs) {
     SetEvent(s_liveEvent);
 }
 
+static void ShakeApply(uint8_t* d) {
+    static uint32_t game[kShakeN][2]; static bool have = false; static int logged = -1;
+    uint32_t b[(0x18 + kShakeN * 0x18) / 4];
+    if (!ReadMem(d, b, sizeof(b))) return;
+    for (int i = 0; i < kShakeN; ++i) if (b[6 + i * 6] != 0x18 || b[7 + i * 6] != kShakeMark) {
+        static bool said = false;
+        if (!said) { said = true; Log("Camera: the shake table is not as expected, camera shake is left alone"); }
+        return;
+    }
+    extern int g_dbgShake;                              // debug: every shake is this animation
+    const uint32_t all = g_dbgShake ? 0x76E804AE : kNoShake;
+    const bool change = !g_cfg.cameraShake || g_dbgShake;
+    int n = 0;
+    for (int i = 0; i < kShakeN; ++i) for (int k = 0; k < 2; ++k) {
+        uint32_t v = b[10 + i * 6 + k];
+        if (v != kNoShake && v != 0x76E804AE) { game[i][k] = v; have = true; }      // the game's own (just loaded)
+        else if (!have) game[i][k] = v;
+        uint32_t want = change ? all : game[i][k];
+        if (want != v && want) { SIZE_T got = 0; WriteProcessMemory(GetCurrentProcess(), d + (10 + i * 6 + k) * 4, &want, 4, &got); ++n; }
+    }
+    if (n && logged != g_cfg.cameraShake) { logged = g_cfg.cameraShake; Log("Camera shake %s (%d entries changed at %p)", g_cfg.cameraShake ? "on" : "off", n, d); }
+}
+int g_dbgShake = 0;
+
 // Every quarter second: new blocks get their values, changed settings are written, and blocks the game has let
 // go of are forgotten. A block is only written while it is still in the table and still holds what was written.
 static void CamApply(bool force) {
@@ -193,6 +223,7 @@ static void CamApply(bool force) {
     std::vector<LiveJob> live;
     for (int i = 0; i < n; ++i) {
         uint8_t* d = blocks[i].data;
+        if (blocks[i].id == kShakeId) { ShakeApply(d); continue; }
         const CamId* ci = nullptr;
         for (const CamId& c : kCamIds) if (c.id == blocks[i].id) ci = &c;
         if (!ci) continue;
@@ -392,8 +423,30 @@ static void CamDebugFrame() {
     }
 }
 
+// Debug (dbgPerf, Ctrl+Shift+F8): asks for a camera shake the way the game does (GameLogic 0x1008e430: event 0x201bb48
+// to the camera with a strength), strengths 1 to 8 in turn.
+static void ShakeTest() {
+    static bool was = false; static int level = 0;
+    bool k = g_cfg.dbgPerf && (GetAsyncKeyState(VK_CONTROL) & 0x8000) && (GetAsyncKeyState(VK_SHIFT) & 0x8000) && (GetAsyncKeyState(VK_F8) & 0x8000);
+    if (k && !was) {
+        uint8_t* gl = (uint8_t*)GetModuleHandleW(L"GameLogic.dll");
+        static const uint8_t sig[] = {0x8B, 0x81, 0xC4, 0x02, 0x00, 0x00, 0x83, 0xEC, 0x10, 0x83, 0xF8, 0x0E};
+        if (gl && !memcmp(gl + 0x8e430, sig, sizeof(sig))) {
+            level = level % 8 + 1;
+            typedef int (__cdecl* GetUi_t)(int, uint32_t);
+            typedef int (__cdecl* Post_t)(uint32_t, int, uint32_t, void*);
+            int ent = ((GetUi_t)*(void**)(*(uint8_t**)(gl + 0x4e2420) + 0xc8))(0x105, 0xdb19a4c0);
+            struct { void* vt; int zero, level, ent; } m = {gl + 0x47878c, 0, level, ent};
+            ((Post_t)**(void***)(gl + 0x4e2434))(*(uint32_t*)(gl + 0x491b64), 0, 0x201bb48, &m);
+            Log("Camera debug: shake of strength %d asked for (camera shake %s)", level, g_cfg.cameraShake ? "on" : "off");
+        }
+    }
+    was = k;
+}
+
 // Called every frame (game thread).
 void CameraFrame() {
+    ShakeTest();
     if (!s_dbgWrites.empty()) { CamDebugFrame(); return; }   // debug values stand until Shift+F11
     CamApply(false);
     CamDebugFrame();

@@ -12,6 +12,30 @@ bool WriteMem(void* dst, const void* src, size_t len) {
     return true;
 }
 
+// Copies from memory that may have been freed, for the checks made every frame on the game's objects. Asking Windows
+// about an address first (VirtualQuery) costs some microseconds each time, and with a hundred of them a frame that
+// was half a millisecond. This just copies; when the address is bad, the exception handler below sends the copy to
+// its "return false" end.
+extern "C" int AsmrCopy(void* dst, const void* src, size_t n);
+extern "C" char AsmrCopyAt[], AsmrCopyBad[];
+__asm__(".text\n.globl _AsmrCopy\n.globl _AsmrCopyAt\n.globl _AsmrCopyBad\n.p2align 4\n"
+        "_AsmrCopy:\n\tpushl %esi\n\tpushl %edi\n\tmovl 12(%esp), %edi\n\tmovl 16(%esp), %esi\n\tmovl 20(%esp), %ecx\n\tcld\n"
+        "_AsmrCopyAt:\n\trep movsb\n\tmovl $1, %eax\n\tpopl %edi\n\tpopl %esi\n\tret\n"
+        "_AsmrCopyBad:\n\txorl %eax, %eax\n\tpopl %edi\n\tpopl %esi\n\tret\n");
+static LONG CALLBACK CopyFault(EXCEPTION_POINTERS* e) {
+    if (e->ContextRecord->Eip != (DWORD)(uintptr_t)AsmrCopyAt) return EXCEPTION_CONTINUE_SEARCH;
+    DWORD c = e->ExceptionRecord->ExceptionCode;
+    if (c != EXCEPTION_ACCESS_VIOLATION && c != EXCEPTION_IN_PAGE_ERROR && c != EXCEPTION_GUARD_PAGE) return EXCEPTION_CONTINUE_SEARCH;
+    e->ContextRecord->Eip = (DWORD)(uintptr_t)AsmrCopyBad;
+    return EXCEPTION_CONTINUE_EXECUTION;
+}
+bool SafeCopy(void* dst, const void* src, size_t n) {
+    static void* handler = AddVectoredExceptionHandler(1, CopyFault);   // before the log's own handler
+    if (!handler) { SIZE_T got = 0; return ReadProcessMemory(GetCurrentProcess(), src, dst, n, &got) && got == n; }
+    if ((uintptr_t)src < 0x10000) return false;
+    return AsmrCopy(dst, src, n) != 0;
+}
+
 bool IatHook(HMODULE mod, const char* dll, const char* func, void* hook, void** orig) {
     if (!mod) return false;
     auto base = (uint8_t*)mod;

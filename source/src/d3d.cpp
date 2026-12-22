@@ -20,6 +20,7 @@ static CreateDevice_t        o_CreateDevice;
 static GetAdapterModeCount_t o_GetAdapterModeCount;
 static EnumAdapterModes_t    o_EnumAdapterModes;
 static Present_t             o_Present;
+extern int64_t g_waitGpu;
 static Reset_t               o_Reset;
 static SCPresent_t           o_SCPresent;
 static int  s_presentDepth = 0;
@@ -174,7 +175,7 @@ static HRESULT WINAPI Hk_Present(IDirect3DDevice9* dev, const RECT* a, const REC
         GpuFrameTimes(dev);
     }
     HRESULT hr;
-    { PerfScope pp(PF_PRESENT); hr = o_Present(dev, a, b, w, r); }
+    { PerfScope pp(PF_PRESENT); int64_t t = PerfNow(); hr = o_Present(dev, a, b, w, r); g_waitGpu += PerfNow() - t; }
     if (s_presentDepth == 1) { PresentReturned(); if (SUCCEEDED(hr)) ClearSides(dev); }
     --s_presentDepth;
     return hr;
@@ -189,7 +190,7 @@ static HRESULT WINAPI Hk_SCPresent(IDirect3DSwapChain9* sc, const RECT* a, const
         MiscFrame();
     }
     HRESULT hr;
-    { PerfScope pp(PF_PRESENT); hr = o_SCPresent(sc, a, b, w, r, f); }
+    { PerfScope pp(PF_PRESENT); int64_t t = PerfNow(); hr = o_SCPresent(sc, a, b, w, r, f); g_waitGpu += PerfNow() - t; }
     if (s_presentDepth == 1) {
         PresentReturned();
         IDirect3DDevice9* dev = nullptr;

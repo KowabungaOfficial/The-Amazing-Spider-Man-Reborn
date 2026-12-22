@@ -50,10 +50,12 @@ struct Settings {
     float fovBaseV    = 0.f;   // 0 = the game's own 45 degree standard camera; otherwise a custom reference
     int   camCenter   = 1;     // the camera turning back behind Spider-Man on foot: 0 off, 1 at half the game's speed, 2 the game's speed
     int   camCombatCenter = 1; // the camera turning back in fights (the game's own speed): 1 on, 0 off
+    int   cameraShake  = 1;    // the game's camera shake (landings, explosions, big enemies)
     int   camStandZoom = 1;    // 1 the game's (the camera moves in when Spider-Man stands still), 0 the same distance standing as running
     // game graphics (written to the registry for the engine)
     int preset        = 4;     // 0..4, 5 = custom
     int aa            = 3;     // the game's own anti-aliasing (registry): kept at 3 (FXAA high) so the game draws its FXAA pass
+    int taaFallback   = 1;     // TAA: SMAA 1x on edges where there is no earlier picture to use
     int aaMode        = 8;     // what that pass draws: 0 off, 1 FXAA, 2..5 SMAA low / medium / high / ultra, 6 FXAA Ultra, 7 Temporal SMAA, 8 TAA (default)
     int aniso         = 16;
     int dof           = 1;
@@ -78,6 +80,12 @@ struct Settings {
     int hudEdges     = 1;      // on a screen wider than 16:9: the HUD's side pieces at the screen's edges (0: in the middle 16:9)
     int lightLeakFix = 1;      // the BioDome lab's light stays in the lab (its shadows leave out the walls)
     int shadowEdgeFix = 1;     // lamps: a door frame at the edge of a lamp's shadow view also shadows the last sliver (no thin light lines)
+    int lodDistance   = 1;     // where the game changes to simpler models: 0 its own distances, 1 automatic (further while the frame rate holds), else % of its own
+    int shadowTwoSided = 1;    // the sun's shadow map takes both sides of every surface (walls seen from the shaded side)
+    int shadowRange   = 1;     // the sun's shadow distances outdoors: 0 the game's, 1 even steps (sharper from 25 m on), 2 also 1.6x as far
+    int gameGrain     = 1;     // the game's own film grain
+    int gameGrading   = 1;     // the game's own colour grading (its lookup tables and tints)
+    int gameFog       = 1;     // the game's fog
     int shadowRes     = 0;     // 0 = the game's size for the shadow quality, else 1024 / 2048 / 4096 / 8192
     // post-processing
     int   pfxEnabled  = 1;
@@ -175,6 +183,7 @@ void  MenuNote(const char* text);
 void  GfxProbeDevice(IDirect3DDevice9* dev);
 uint8_t* PatternScan(HMODULE mod, const char* pattern, uint8_t* start = nullptr);
 bool  WriteMem(void* dst, const void* src, size_t len);
+bool  SafeCopy(void* dst, const void* src, size_t n);   // copies memory that may be gone; false when it is
 
 // ---------------------------------------------------------------- engine patches
 void PatchesInstall();
@@ -307,9 +316,12 @@ enum PerfCat { PF_DRAWMOD, PF_DRAW, PF_BIND, PF_TEXCREATE, PF_TEXHASH, PF_SHADER
 extern volatile LONG g_perfOn;
 int64_t PerfNow();
 void PerfAdd(int cat, int64_t ticks, int64_t bytes = 0);
+extern int g_perfCount[PF_BIND + 1];
 struct PerfScope {
     int c; int64_t t0, b;
-    explicit PerfScope(int cat, int64_t bytes = 0) : c(cat), t0(g_perfOn ? PerfNow() : 0), b(bytes) {}
+    // the draws and binds, tens of thousands a frame, are only timed at dbgPerf=3: reading the clock for each of them
+    // takes as long as what it measures (at 1 they are counted)
+    explicit PerfScope(int cat, int64_t bytes = 0) : c(cat), t0(g_perfOn > (cat <= PF_BIND ? 2 : 0) ? PerfNow() : 0), b(bytes) { if (cat <= PF_BIND && g_perfOn) ++g_perfCount[cat]; }
     ~PerfScope() { if (t0) PerfAdd(c, PerfNow() - t0, b); }
 };
 void PerfInit();

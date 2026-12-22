@@ -301,12 +301,15 @@ void PostFxCaptureStart(bool plain) {
     s_sweep = g_cfg.dbgFxKeys != 0 && !plain;   // Shift+F8: plain frames (what is shown)
     // with dbgFxKeys: a sweep, one frame for each lighting variant (FxSweepSet), the first starting now
     s_capLeft = s_sweep ? FxSweepCount() + 1 : (g_cfg.dbgFxKeys ? 6 : 12);
+    if (plain && g_cfg.dbgTaaKeys && !s_sweep) { extern int s_taaRefWant; s_taaRefWant = 1; s_capLeft = 66; Log("Capture %d: supersampled reference", s_capSet); }
     if (!s_sweep) Log("Capture %d: plain frames", s_capSet);
     if (s_sweep) Log("Sweep %d: frame 0 %s", s_capSet, FxSweepSet(0));
 }
 static void CaptureSurface(IDirect3DDevice9* dev, IDirect3DSurface9* from, int k) {
     D3DSURFACE_DESC d; from->GetDesc(&d);
-    const UINT cw = (g_cfg.dbgFxKeys && d.Width >= 1920 && d.Height >= 1080) ? 1920 : 1024, ch = cw == 1920 ? 1080 : 576;
+    // with a render scale, the same part of the view (more pixels: a supersampled reference to compare with)
+    const UINT rs = (UINT)std::min(std::max(g_cfg.renderScale, 50), 400);
+    const UINT cw = (g_cfg.dbgFxKeys && d.Width >= 1920 && d.Height >= 1080) ? 1920 : 1024 * rs / 100, ch = cw == 1920 ? 1080 : 576 * rs / 100;
     if (d.Width < cw || d.Height < ch) return;
     static UINT made = 0;
     if (made != cw) {                                    // the size changed: make the capture surfaces again
@@ -368,12 +371,14 @@ void PostFxCapture(IDirect3DDevice9* dev) {
         --s_capLeft;
         return;
     }
+    extern int s_taaRefWant; extern void TaaRefSet(int);
+    if (s_taaRefWant) TaaRefSet(1);
     IDirect3DSurface9* bb = nullptr;
     if (SUCCEEDED(dev->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &bb)) && bb) { CaptureSurface(dev, bb, 0); bb->Release(); }
     Log("Capture %d frame %d", s_capSet, s_capN);
     ++s_capN;
     if (s_sweep) { const char* nm = FxSweepSet(s_capN); if (s_capLeft > 1) Log("Sweep %d: frame %d %s", s_capSet, s_capN, nm); }
-    if (--s_capLeft == 0) { Log("Captured set %d (anti-aliasing %d)", s_capSet, g_cfg.aaMode); if (s_sweep) FxSweepSet(-1); }
+    if (--s_capLeft == 0) { s_taaRefWant = 0; TaaRefSet(0); Log("Captured set %d (anti-aliasing %d)", s_capSet, g_cfg.aaMode); if (s_sweep) FxSweepSet(-1); }
 }
 
 static void SmaaDrop(bool all);
@@ -644,6 +649,21 @@ static const char* kCasPs = R"(
 sampler2D s0 : register(s0);
 float4 cPix : register(c0);   // 1/w, 1/h, w, h
 float4 cS : register(c1);     // CAS contrast (0..1), amount (0..1), 1: no edge mask in alpha (TAA)
+#ifdef GRAIN
+// The game's film grain, as its PostFXMain draws it (GrainT, f4GrainParams, f4GrainModulation, fGrainModFactor).
+sampler2D s1 : register(s1);
+float4 gP : register(c2);     // where in the grain texture: offset, scale
+float4 gM : register(c3);     // brightness weights, strength
+float4 gF : register(c4);     // share of the darkening kind, 1: the game's pass worked on linear colours
+float3 Grain(float3 c, float2 uv) {
+    if (gF.y > 0.5) c = c <= 0.04045 ? c / 12.92 : pow(abs(c + 0.055) / 1.055, 2.4);
+    float a = (1.0 - dot(c, gM.xyz)) * gF.x, b = (1.0 - dot(1.0 - c, gM.xyz)) * (1.0 - gF.x);
+    float3 t = tex2Dlod(s1, float4(uv * gP.zw + gP.xy, 0, 0)).rgb;
+    c = saturate(c * (1.0 + (t - 0.5) * a * gM.w) + t * b * gM.w);
+    if (gF.y > 0.5) c = c <= 0.0031308 ? c * 12.92 : 1.055 * pow(abs(c), 1.0 / 2.4) - 0.055;
+    return c;
+}
+#endif
 float4 P(float2 uv) { return tex2Dlod(s0, float4(uv, 0, 0)); }
 float4 main(float2 uv : TEXCOORD0) : COLOR {
     float2 p = cPix.xy;
@@ -658,9 +678,87 @@ float4 main(float2 uv : TEXCOORD0) : COLOR {
     float3 amp = saturate(min(mn, 2.0 - mx) / max(mx, 0.0001));
     float3 w = -sqrt(amp) / (8.0 - 3.0 * cS.x);
     float3 o = saturate(((b + d + f + h) * w + e) / (4.0 * w + 1.0));
-    return float4(lerp(e, o, cS.y * (1.0 - edge)), 1.0);
+    o = lerp(e, o, cS.y * (1.0 - edge));
+#ifdef GRAIN
+    o = Grain(o, uv);
+#endif
+    return float4(o, 1.0);
 }
 )";
+// Film grain and the temporal anti-aliasings: the game adds its grain (new every frame) before the anti-aliasing. To
+// Temporal SMAA every pixel then looked changed, so it never used the previous frame, and TAA averaged the grain
+// away. With either of them the game's pass now draws without it (shaders.cpp, LookOff) and the same grain is drawn
+// after the anti-aliasing, where it belongs.
+struct GrainTaken { bool on = false, linear = false; IDirect3DBaseTexture9* tex = nullptr; float p[4], m[4], f = 0.f; DWORD ss[5] = {}; };
+static GrainTaken s_grain;
+static const D3DSAMPLERSTATETYPE kGrainSS[5] = {D3DSAMP_MINFILTER, D3DSAMP_MAGFILTER, D3DSAMP_ADDRESSU, D3DSAMP_ADDRESSV, D3DSAMP_SRGBTEXTURE};
+static int s_temporalRan = 0;                           // frames in a row a temporal anti-aliasing has run
+static void GrainDrop() { s_grain.on = false; if (s_grain.tex) { s_grain.tex->Release(); s_grain.tex = nullptr; } }
+// At the game's draw with bGrain on (params: f4GrainParams, f4GrainModulation, fGrainModFactor from c147): true when
+// the mod draws the grain later this frame.
+bool PostFxTakeGrain(IDirect3DDevice9* d, const float (*c)[4]) {
+    if ((g_cfg.aaMode != 7 && g_cfg.aaMode != 8) || s_temporalRan < 2) return false;
+    GrainDrop();
+    if (FAILED(d->GetTexture(9, &s_grain.tex)) || !s_grain.tex) { s_grain.tex = nullptr; return false; }
+    memcpy(s_grain.p, c[0], 16); memcpy(s_grain.m, c[1], 16); s_grain.f = c[2][0];
+    for (int i = 0; i < 5; ++i) d->GetSamplerState(9, kGrainSS[i], &s_grain.ss[i]);
+    DWORD sw = 0; d->GetRenderState(D3DRS_SRGBWRITEENABLE, &sw); s_grain.linear = sw != 0;
+    s_grain.on = true;
+    static int n = 0;
+    if (n < 2) { ++n; Log("Film grain: drawn after the anti-aliasing (strength %.3g, weights %.3g %.3g %.3g, share %.3g, scale %.4g %.4g, %s colours)", s_grain.m[3],
+                          s_grain.m[0], s_grain.m[1], s_grain.m[2], s_grain.f, s_grain.p[2], s_grain.p[3], sw ? "linear" : "stored"); }
+    return true;
+}
+static IDirect3DPixelShader9* s_smPsCasGrain = nullptr;
+// FILM GRAIN off: the game's grain also darkens the picture a little (by about six levels), so its pass keeps it with
+// an even texture of the grain's average colour in place of the grain. false: not possible, the pass goes without.
+static IDirect3DBaseTexture9* s_flatSrc = nullptr; static IDirect3DTexture9* s_flat = nullptr; static IDirect3DDevice9* s_flatDev = nullptr;
+bool PostFxFlatGrain(IDirect3DDevice9* d) {
+    IDirect3DBaseTexture9* bt = nullptr;
+    if (FAILED(d->GetTexture(9, &bt)) || !bt) return false;
+    bt->Release();                                        // the game keeps it
+    if (s_flatDev != d) { s_flatDev = d; s_flat = nullptr; s_flatSrc = nullptr; }
+    if (bt != s_flatSrc) {
+        s_flatSrc = bt;
+        if (s_flat) { s_flat->Release(); s_flat = nullptr; }
+        IDirect3DTexture9* t = nullptr; D3DSURFACE_DESC sd = {}; D3DLOCKED_RECT r;
+        DWORD srgb = 0; d->GetSamplerState(9, D3DSAMP_SRGBTEXTURE, &srgb);
+        if (SUCCEEDED(bt->QueryInterface(__uuidof(IDirect3DTexture9), (void**)&t)) && t && SUCCEEDED(t->GetLevelDesc(0, &sd))) {
+            const bool four = sd.Format == D3DFMT_A8R8G8B8 || sd.Format == D3DFMT_X8R8G8B8, one = sd.Format == D3DFMT_L8;
+            const bool dxt = sd.Format == D3DFMT_DXT5 || sd.Format == D3DFMT_DXT1 || sd.Format == D3DFMT_DXT3;
+            HRESULT hr = four || one || dxt ? t->LockRect(0, &r, nullptr, D3DLOCK_READONLY) : E_FAIL;
+            if (SUCCEEDED(hr)) {
+                double sum[3] = {}; auto lin = [&](int v) { return srgb ? pow(v / 255.0, 2.2) : v / 255.0; };
+                if (dxt) for (UINT y = 0; y + 3 < sd.Height; y += 4) for (UINT x = 0; x + 3 < sd.Width; x += 4) {
+                    // 4x4 texels: two 16-bit colours and two bits a texel choosing them or a mix (DXT1's fourth colour is not black here)
+                    const uint8_t* p = (const uint8_t*)r.pBits + (y / 4) * r.Pitch + (x / 4) * (sd.Format == D3DFMT_DXT1 ? 8 : 16) + (sd.Format == D3DFMT_DXT1 ? 0 : 8);
+                    int e[4][3];
+                    for (int k = 0; k < 2; ++k) { int v = p[k * 2] | p[k * 2 + 1] << 8; e[k][2] = (v >> 11) * 255 / 31; e[k][1] = (v >> 5 & 63) * 255 / 63; e[k][0] = (v & 31) * 255 / 31; }
+                    for (int k = 0; k < 3; ++k) { e[2][k] = (2 * e[0][k] + e[1][k]) / 3; e[3][k] = (e[0][k] + 2 * e[1][k]) / 3; }
+                    for (int i = 0; i < 16; ++i) { const int* c = e[p[4 + i / 4] >> (i % 4) * 2 & 3]; for (int k = 0; k < 3; ++k) sum[k] += lin(c[k]); }
+                }
+                else for (UINT y = 0; y < sd.Height; ++y) for (UINT x = 0; x < sd.Width; ++x) {
+                    const uint8_t* p = (const uint8_t*)r.pBits + y * r.Pitch + x * (four ? 4 : 1);
+                    for (int k = 0; k < 3; ++k) sum[k] += lin(p[four ? k : 0]);
+                }
+                t->UnlockRect(0);
+                uint8_t c[4] = {0, 0, 0, 255};
+                for (int k = 0; k < 3; ++k) { double v = sum[k] / ((double)sd.Width * sd.Height); c[k] = (uint8_t)lround((srgb ? pow(v, 1.0 / 2.2) : v) * 255.0); }
+                g_modDraw = true;
+                if (SUCCEEDED(d->CreateTexture(1, 1, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &s_flat, nullptr)) && SUCCEEDED(s_flat->LockRect(0, &r, nullptr, 0))) {
+                    memcpy(r.pBits, c, 4); s_flat->UnlockRect(0);
+                } else s_flat = nullptr;
+                g_modDraw = false;
+                Log("Film grain off: an even %d %d %d in its place", c[2], c[1], c[0]);
+            } else Log("Film grain off: its texture (%ux%u, format %d, pool %d) cannot be read, the pass goes without it", sd.Width, sd.Height, (int)sd.Format, (int)sd.Pool);
+        }
+        if (t) t->Release();
+    }
+    if (!s_flat) return false;
+    g_modDraw = true; d->SetTexture(9, s_flat); g_modDraw = false;
+    return true;
+}
+void PostFxFlatGrainEnd(IDirect3DDevice9* d) { g_modDraw = true; d->SetTexture(9, s_flatSrc); g_modDraw = false; }
 static IDirect3DPixelShader9 *s_smPsFxaaUltra = nullptr, *s_smPsCas = nullptr;
 
 // Temporal SMAA (1.10, aaMode 7): SMAA T2x with the game's depth for reprojection.
@@ -834,14 +932,16 @@ static bool s_tsFailed = false;
 static bool s_tsRun = false;                            // this AaRun is Temporal SMAA with everything it needs
 static float s_tsR[16], s_tsR2[16];                    // for the resolve: clip now -> clip a frame / two frames ago (rows)
 static bool s_tsUse = false, s_tsUse2 = false;          // for the resolve: those frames can be used
+static int s_taaRef = 0;                                // debug: frames left of a reference capture (64 places in the pixel, no history)
 int g_tsDbg = 0;                                        // debug (dbgTaaKeys, F12): 1 show "moved", 2 no history, 3 no offset, 4 no sharpening, 5 no 2x2 block, 6 history not held in
-// TAA (1.10, aaMode 8): temporal anti-aliasing, rebuilt. The world's draws are moved through eight sub-pixel
+// TAA (1.10, aaMode 8): temporal anti-aliasing, rebuilt. The world's draws are moved through sixteen sub-pixel
 // places in turn (Halton 2,3, as 1.09's TAA, but at the D3D level like Temporal SMAA: no change to Game.exe), and
 // each frame is blended into a history picture that is reprojected with the scene depth and the camera's motion:
 //  - this frame's pixel is rebuilt from its 3x3 neighbours weighted by how near each one's sample was to the
 //    pixel's middle (a Gaussian), so the offsets add detail instead of wobble (measured frozen in the Oscorp
 //    corridor: the floor's detail 93 against 111 with no anti-aliasing, where 1.09's TAA had 22; weighting only
-//    the pixel's own sample was tried too: 74, and less steady);
+//    the pixel's own sample was tried too: 74, and less steady). Its width, the number of places, the weights and the
+//    colour box were tuned in 1.15 on 64 captured frames against their average (a picture with 64 samples a pixel);
 //  - the history is read with a Catmull-Rom filter (sharp) and clipped to the colour range of this frame's
 //    neighbours in YCoCg (mean +- a number of standard deviations: wider while still, tighter in motion);
 //  - characters (every draw with bones, drawn a second time into a mask: shaders.cpp) take half of each new
@@ -849,6 +949,11 @@ int g_tsDbg = 0;                                        // debug (dbgTaaKeys, F1
 //    and leave no trail, which 1.09's TAA smeared;
 //  - where the depth a point had a frame ago is not there (something uncovered), the history is left out;
 //  - bright pixels count less (luma weighting), which keeps highlights from flickering;
+//  - since 1.15 each pixel also knows how many frames its history holds (its alpha), so what was uncovered a moment
+//    ago settles in a few frames, and the history is kept in 16-bit floats: in 8 bits a difference of up to six
+//    levels never got blended in, which left faint remains of what was there before;
+//  - since 1.15, where there is no history to use, or little of it (uncovered, at the screen's edge, after a cut,
+//    on characters, in very fast motion), edges come from SMAA 1x of this frame instead of staying jagged;
 // then TAA SHARPNESS (FidelityFX CAS's formula, 0 to 1) is drawn from the history to the screen; the history
 // itself stays unsharpened.
 static const char* kTaaPs = R"(
@@ -858,6 +963,7 @@ sampler2D s2 : register(s2);   // the scene depth now (point)
 sampler2D s3 : register(s3);   // the scene depth a frame ago (point)
 sampler2D s4 : register(s4);   // characters now (point)
 sampler2D s5 : register(s5);   // characters a frame ago (point)
+sampler2D s6 : register(s6);   // SMAA 1x's blending weights for this frame (point)
 float4 cPix : register(c0);    // 1/w, 1/h, w, h
 float4 cR0 : register(c1);     // clip now -> clip a frame ago, rows
 float4 cR1 : register(c2);
@@ -866,13 +972,26 @@ float4 cR3 : register(c4);
 float4 cT : register(c5);      // history usable, depth check on, character mask now / a frame ago usable (x1 + x2 in z), debug view
 float4 cJ : register(c6);      // this frame's offset (pixels, x right, y down), new frame's weight still, in motion
 float4 cK : register(c7);      // colour box (std devs) still, in motion, characters; depth difference that counts as moved
-float4 cC : register(c8);      // new frame's weight on characters
+float4 cC : register(c8);      // new frame's weight on characters, SMAA's weights there (0 / 1), a number that changes every frame
 float3 C(float2 uv) { return tex2Dlod(s0, float4(uv, 0, 0)).rgb; }
 float3 H(float2 uv) { return tex2Dlod(s1, float4(uv, 0, 0)).rgb; }
 float D(float2 uv) { return tex2Dlod(s2, float4(uv, 0, 0)).r; }
 float P(float2 uv) { return tex2Dlod(s3, float4(uv, 0, 0)).r; }
 float M0(float2 uv) { return tex2Dlod(s4, float4(uv, 0, 0)).r; }
 float M1(float2 uv) { return tex2Dlod(s5, float4(uv, 0, 0)).r; }
+float4 W(float2 uv) { return tex2Dlod(s6, float4(uv, 0, 0)); }
+// This frame's pixel through SMAA's last pass (its neighbourhood blending); a.w of the result: 1 on an edge.
+float4 Smaa(float2 uv) {
+    float2 p = cPix.xy;
+    float4 w0 = W(uv);
+    float r = W(uv + float2(p.x, 0)).a, d = W(uv + float2(0, p.y)).g, l = w0.z, u = w0.x;
+    float3 c = C(uv);
+    float s = r + d + l + u;
+    float3 o;
+    if (max(r, l) > max(d, u)) o = (lerp(c, C(uv + float2(p.x, 0)), r) * r + lerp(c, C(uv - float2(p.x, 0)), l) * l) / max(r + l, 1e-5);
+    else o = (lerp(c, C(uv + float2(0, p.y)), d) * d + lerp(c, C(uv - float2(0, p.y)), u) * u) / max(d + u, 1e-5);
+    return float4(o, saturate(s * 8.0));
+}
 float L(float3 c) { return dot(c, float3(0.299, 0.587, 0.114)); }
 float3 ToY(float3 c) { return float3(dot(c, float3(0.25, 0.5, 0.25)), dot(c, float3(0.5, 0, -0.5)), dot(c, float3(-0.25, 0.5, -0.25))); }
 float3 FromY(float3 c) { return float3(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z); }
@@ -897,7 +1016,7 @@ Out main(float2 uv : TEXCOORD0) {
         [unroll] for (int x = -1; x <= 1; ++x) {
             float3 c = C(uv + float2(x, y) * p);
             float2 d = float2(x, y) - cJ.xy;              // how far that pixel's sample was from this pixel's middle
-            float w = exp(-2.29 * dot(d, d));
+            float w = exp(-3.2 * dot(d, d));
             sum += c * w; wsum += w;
             float3 yc = ToY(c);
             m1 += yc; m2 += yc * yc; mn = min(mn, yc); mx = max(mx, yc);
@@ -906,7 +1025,9 @@ Out main(float2 uv : TEXCOORD0) {
     Out o;
     float dc = D(uv);
     o.c1 = float4(dc, 0.0, 0.0, 1.0);
-    o.c0 = float4(cur, 1.0);
+    float3 one = cur;                                      // what is shown without a history: SMAA 1x on edges
+    if (cC.y > 0.5) { float4 sm = Smaa(uv); one = lerp(cur, sm.rgb, sm.a); }
+    o.c0 = float4(one, 1.0 / 32.0);
     float dn = dc; float2 dOff = 0;
     float t;
     t = D(uv - float2(p.x, 0)); if (t < dn) { dn = t; dOff = float2(-p.x, 0); }
@@ -944,13 +1065,22 @@ Out main(float2 uv : TEXCOORD0) {
     float m = max(av.x, max(av.y, av.z));
     if (m > 1.0) hy = cc + v / m;
     float3 h = FromY(hy);
-    float a = lerp(cJ.z, cJ.w, saturate(vel / 12.0));
+    // how many frames the history holds here: one uncovered a moment ago takes 1/2, 1/3, 1/4 ... of each new frame
+    float n = min(tex2Dlod(s1, float4(prev, 0, 0)).a * 32.0, 31.0) * (1.0 - moved);
+    float a = max(lerp(cJ.z, cJ.w, saturate(vel / 12.0)), 1.0 / (n + 1.0));
     a = lerp(a, max(a, cC.x), ch);
     a = lerp(a, 1.0, moved);
+    cur = lerp(cur, one, saturate((a - 0.1) / 0.4));       // the more this frame counts for, the more of SMAA
     float wc = a / (1.0 + L(cur)), wh = (1.0 - a) / (1.0 + L(h));
     float3 r = (cur * wc + h * wh) / (wc + wh);
     if (cT.w > 0.5) r = lerp(r, float3(moved, ch, 0.0), 0.6 * max(moved, ch));   // debug: red moved (depth), green characters
-    o.c0 = float4(r, 1.0);
+    // The card cuts a 16-bit float off instead of rounding it, and the history is written again every frame: that
+    // made the picture 0.6 levels darker. Rounded here to what fits, up or down at random by how near each is.
+    float2 px = floor(uv * cPix.zw) + cC.z;
+    float noise = frac(52.9829189 * frac(dot(px, float2(0.06711056, 0.00583715))));
+    float3 unit = exp2(floor(log2(max(r, 1e-5))) - 10.0);
+    r = floor(r / unit + noise) * unit;
+    o.c0 = float4(r, (n + 1.0) / 32.0);
     return o;
 }
 )";
@@ -969,8 +1099,10 @@ static double s_taaPrevM[16];
 static float s_taaR[16];
 static float s_taaJx = 0, s_taaJy = 0;                  // this frame's offset in pixels (x right, y down)
 static double Halton(int i, int b) { double f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i /= b; } return r; }
+int s_taaRefWant = 0;
+void TaaRefSet(int on) { if (s_taaRef && !on) s_taaHistOk = false; s_taaRef = on; }
 static void TaaOffset(uint32_t seq, float* x, float* y) {
-    int k = (int)(seq % 8) + 1;
+    int k = (int)(seq % (s_taaRef ? 64 : 16)) + 1;
     *x = (float)Halton(k, 2) - 0.5f; *y = (float)Halton(k, 3) - 0.5f;
 }
 // For shaders.cpp: the mask to draw this frame's characters into (cleared on the frame's first use), and the
@@ -1137,6 +1269,17 @@ static bool SmaaPS(IDirect3DDevice9* dev, const std::string& src, IDirect3DPixel
     if (!ShaderCode(src, "ps_3_0", code)) return false;
     return SUCCEEDED(dev->CreatePixelShader((const DWORD*)code.data(), out));
 }
+// SMAA's shaders for TAA's fallback: made on a thread of their own the first time (into the cache), TAA runs without
+// them until then.
+static volatile LONG s_smaaWarm = 0;                    // 1 running, 2 done, 3 failed
+static DWORD WINAPI SmaaWarmRun(void*) {
+    std::vector<uint8_t> c;
+    bool ok = ShaderCode(SmaaPrefix(true, true) + kSmaaVsEdge, "vs_3_0", c) && ShaderCode(SmaaPrefix(true, true) + kSmaaVsWeight, "vs_3_0", c) &&
+              ShaderCode(SmaaPrefix(true, true) + kSmaaVsBlend, "vs_3_0", c) && ShaderCode(SmaaPrefix(false, true) + kSmaaPsEdge, "ps_3_0", c) &&
+              ShaderCode(SmaaPrefix(false, true) + kSmaaPsWeight, "ps_3_0", c) && ShaderCode(SmaaPrefix(false, true) + kSmaaPsBlend, "ps_3_0", c);
+    InterlockedExchange(&s_smaaWarm, ok ? 2 : 3);
+    return 0;
+}
 // The shaders a mode needs, compiled the first time it is used (the copy for off; SMAA's three passes, with the
 // blending-weight pass in the version with or without diagonal and corner detection).
 static bool SmaaShaders(IDirect3DDevice9* dev, int mode) {
@@ -1206,6 +1349,66 @@ static const GUID kIID_Texture9 = {0x85c31227, 0x3de5, 0x4f00, {0x9b, 0x3a, 0xf1
 
 // Draws the chosen anti-aliasing from src into rt (both the same size; src is not rt). srgbRead / srgbWrite: how the
 // picture is read and written at the end (the game's own way in its FXAA pass, plain on the back buffer).
+// SMAA's first two passes: the picture's edges, and how much each pixel takes from its neighbours.
+static void SmaaWeights(IDirect3DDevice9* dev, IDirect3DTexture9* src, const SmaaPreset& p, float sub, const float* half, const float* rtm) {
+    float pre[4] = {p.threshold, p.steps, p.diag, p.corner}, su[4] = {sub, sub, sub, 0};
+    float vc[12] = {half[0], half[1], 0, 0, rtm[0], rtm[1], rtm[2], rtm[3], pre[0], pre[1], pre[2], pre[3]};
+    dev->SetVertexShaderConstantF(0, vc, 3);
+    dev->SetPixelShaderConstantF(0, rtm, 1);
+    dev->SetPixelShaderConstantF(1, pre, 1);
+    dev->SetPixelShaderConstantF(2, su, 1);
+    IDirect3DSurface9 *se = nullptr, *sw = nullptr;
+    s_smEdges->GetSurfaceLevel(0, &se); s_smWeights->GetSurfaceLevel(0, &sw);
+    dev->SetRenderState(D3DRS_SRGBWRITEENABLE, FALSE);
+    // 1: edges, from the picture's brightness as stored (SMAA finds edges in gamma space)
+    dev->SetRenderTarget(0, se);
+    dev->Clear(0, nullptr, D3DCLEAR_TARGET, 0, 1.f, 0);
+    dev->SetVertexShader(s_smVsEdge); dev->SetPixelShader(s_smPsEdge);
+    dev->SetTexture(0, src); SmaaSampler(dev, 0, true, FALSE);
+    SmaaQuad(dev);
+    // 2: how much each pixel takes from its neighbours, from the shape of the edges
+    dev->SetRenderTarget(0, sw);
+    dev->Clear(0, nullptr, D3DCLEAR_TARGET, 0, 1.f, 0);
+    dev->SetVertexShader(s_smVsWeight); dev->SetPixelShader(s_smPsWeight[p.full]);
+    dev->SetTexture(0, s_smEdges); SmaaSampler(dev, 0, true, FALSE);
+    dev->SetTexture(1, s_areaTex); SmaaSampler(dev, 1, true, FALSE);
+    dev->SetTexture(2, s_searchTex); SmaaSampler(dev, 2, false, FALSE);
+    SmaaQuad(dev);
+    dev->SetTexture(1, nullptr); dev->SetTexture(2, nullptr);
+    se->Release(); sw->Release();
+}
+// TAA's fallback for pixels without a history: ready to run?
+static bool TaaSmaaReady(IDirect3DDevice9* dev, UINT w, UINT h) {
+    if (!g_cfg.taaFallback || s_smaaWarm == 3) return false;
+    if (s_smaaWarm == 0) {
+        s_smaaWarm = 1;
+        HANDLE t = CreateThread(nullptr, 0, SmaaWarmRun, nullptr, 0, nullptr);
+        if (!t) { s_smaaWarm = 3; return false; }
+        SetThreadPriority(t, THREAD_PRIORITY_BELOW_NORMAL); CloseHandle(t);
+    }
+    if (s_smaaWarm != 2) return false;
+    if (SmaaShaders(dev, 4) && SmaaLookups(dev) && SmaaTargets(dev, w, h)) return true;
+    s_smaaWarm = 3; Log("TAA: SMAA is not available for its fallback");
+    return false;
+}
+// The last pass of a temporal anti-aliasing: sharpening (cs) and the game's film grain, to the target set.
+static void OutPass(IDirect3DDevice9* dev, IDirect3DTexture9* from, DWORD srgbRead, const float* cs, const float* half, const float* rtm) {
+    bool grain = s_grain.on && !s_taaRef && SmaaPS(dev, std::string("#define GRAIN\n") + kCasPs, &s_smPsCasGrain);
+    dev->SetVertexShader(s_smVsCopy); dev->SetPixelShader(grain ? s_smPsCasGrain : s_smPsCas);
+    dev->SetVertexShaderConstantF(0, half, 1);
+    dev->SetPixelShaderConstantF(0, rtm, 1);
+    dev->SetPixelShaderConstantF(1, cs, 1);
+    dev->SetTexture(0, from); SmaaSampler(dev, 0, false, srgbRead);
+    if (grain) {
+        float c[12]; memcpy(c, s_grain.p, 16); memcpy(c + 4, s_grain.m, 16); c[8] = s_grain.f; c[9] = s_grain.linear ? 1.f : 0.f; c[10] = c[11] = 0.f;
+        dev->SetPixelShaderConstantF(2, c, 3);
+        dev->SetTexture(1, s_grain.tex); SmaaSampler(dev, 1, false, FALSE);
+        for (int i = 0; i < 5; ++i) dev->SetSamplerState(1, kGrainSS[i], s_grain.ss[i]);
+    }
+    SmaaQuad(dev);
+    dev->SetTexture(0, nullptr); dev->SetTexture(1, nullptr);
+    GrainDrop();
+}
 static bool AaRun(IDirect3DDevice9* dev, IDirect3DTexture9* src, IDirect3DSurface9* rt, int mode, DWORD srgbRead, DWORD srgbWrite) {
     D3DSURFACE_DESC rd;
     if (FAILED(rt->GetDesc(&rd)) || rd.MultiSampleType != D3DMULTISAMPLE_NONE) return false;
@@ -1215,6 +1418,7 @@ static bool AaRun(IDirect3DDevice9* dev, IDirect3DTexture9* src, IDirect3DSurfac
         static int n = 0; if (n < 5) { ++n; Log("Anti-aliasing: no room for SMAA's textures at %ux%u", w, h); }
         return false;
     }
+    bool taaSmaa = mode == 8 && s_taaRun && TaaSmaaReady(dev, w, h);
     if (!s_smState && FAILED(dev->CreateStateBlock(D3DSBT_ALL, &s_smState))) { s_smState = nullptr; return false; }
     g_modDraw = true;
     s_smState->Capture();
@@ -1252,13 +1456,14 @@ static bool AaRun(IDirect3DDevice9* dev, IDirect3DTexture9* src, IDirect3DSurfac
         se->Release();
     } else if (mode == 8) {                              // TAA: the resolve into the history, then sharpening to the target
         IDirect3DTexture9* show = src;
-        if (s_taaRun) {
+        if (s_taaRun && !s_taaRef) {
+            if (taaSmaa) SmaaWeights(dev, src, kSmaa[2], 0.f, half, rtm);
             int i = s_taaSeq & 1;
             float maskFlag = s_taaMaskOn[i] ? (s_taaMaskOn[i ^ 1] ? 2.f : 1.f) : 0.f;
             float c[16] = {s_taaUse && g_tsDbg != 2 ? 1.f : 0.f, s_taaUse ? 1.f : 0.f, maskFlag, g_tsDbg == 1 ? 1.f : 0.f,
-                           s_taaJx, s_taaJy, 0.08f, 0.2f,
-                           1.5f, 1.0f, 0.75f, 0.03f,
-                           0.5f, 0.f, 0.f, 0.f};
+                           s_taaJx, s_taaJy, 0.05f, 0.2f,
+                           2.25f, 1.0f, 0.75f, 0.03f,
+                           0.5f, taaSmaa ? 1.f : 0.f, 5.588238f * (float)(s_taaSeq & 63), 0.f};
             IDirect3DSurface9 *sh = nullptr, *sd = nullptr, *rt1 = nullptr;
             s_taaHist[i]->GetSurfaceLevel(0, &sh);
             s_tsDepthCopy[i]->GetSurfaceLevel(0, &sd);
@@ -1278,24 +1483,19 @@ static bool AaRun(IDirect3DDevice9* dev, IDirect3DTexture9* src, IDirect3DSurfac
             dev->SetTexture(3, s_tsDepthCopy[i ^ 1]); SmaaSampler(dev, 3, false, FALSE);
             dev->SetTexture(4, s_taaMask[i]); SmaaSampler(dev, 4, false, FALSE);
             dev->SetTexture(5, s_taaMask[i ^ 1]); SmaaSampler(dev, 5, false, FALSE);
+            dev->SetTexture(6, taaSmaa ? s_smWeights : nullptr); SmaaSampler(dev, 6, false, FALSE);
             SmaaQuad(dev);
-            for (DWORD st = 0; st < 6; ++st) dev->SetTexture(st, nullptr);
+            for (DWORD st = 0; st < 7; ++st) dev->SetTexture(st, nullptr);
             dev->SetRenderTarget(1, rt1);
             if (rt1) rt1->Release();
             sh->Release(); sd->Release();
             show = s_taaHist[i];
         }
         // TAA SHARPNESS, from the history to the target
-        float cs[4] = {0.f, g_tsDbg == 4 ? 0.f : std::min(1.f, std::max(0.f, g_cfg.taaSharp)), 1.f, 0.f};
+        float cs[4] = {0.f, g_tsDbg == 4 || s_taaRef ? 0.f : std::min(1.f, std::max(0.f, g_cfg.taaSharp)), 1.f, 0.f};
         dev->SetRenderTarget(0, rt);
         dev->SetRenderState(D3DRS_SRGBWRITEENABLE, srgbWrite);
-        dev->SetVertexShader(s_smVsCopy); dev->SetPixelShader(s_smPsCas);
-        dev->SetVertexShaderConstantF(0, half, 1);
-        dev->SetPixelShaderConstantF(0, rtm, 1);
-        dev->SetPixelShaderConstantF(1, cs, 1);
-        dev->SetTexture(0, show); SmaaSampler(dev, 0, false, show == src ? srgbRead : FALSE);
-        SmaaQuad(dev);
-        dev->SetTexture(0, nullptr);
+        OutPass(dev, show, show == src ? srgbRead : FALSE, cs, half, rtm);
     } else if (mode <= 1) {                              // a copy, or FXAA: one pass
         dev->SetRenderTarget(0, rt);
         dev->SetRenderState(D3DRS_SRGBWRITEENABLE, srgbWrite);
@@ -1305,33 +1505,10 @@ static bool AaRun(IDirect3DDevice9* dev, IDirect3DTexture9* src, IDirect3DSurfac
         dev->SetTexture(0, src); SmaaSampler(dev, 0, mode != 0, srgbRead);
         SmaaQuad(dev);
     } else {
-        const SmaaPreset& p = kSmaa[mode == 7 ? 3 : mode - 2];
-        float pre[4] = {p.threshold, p.steps, p.diag, p.corner};
-        float sub[4] = {0, 0, 0, 0};
         bool ts = mode == 7 && s_tsRun;
-        if (ts) { float k = s_tsIdx ? 2.f : 1.f; sub[0] = sub[1] = sub[2] = k; }
-        float vc[12] = {half[0], half[1], 0, 0, rtm[0], rtm[1], rtm[2], rtm[3], pre[0], pre[1], pre[2], pre[3]};
-        dev->SetVertexShaderConstantF(0, vc, 3);
-        dev->SetPixelShaderConstantF(0, rtm, 1);
-        dev->SetPixelShaderConstantF(1, pre, 1);
-        dev->SetPixelShaderConstantF(2, sub, 1);
-        IDirect3DSurface9 *se = nullptr, *sw = nullptr;
-        s_smEdges->GetSurfaceLevel(0, &se); s_smWeights->GetSurfaceLevel(0, &sw);
-        dev->SetRenderState(D3DRS_SRGBWRITEENABLE, FALSE);
-        // 1: edges, from the picture's brightness as stored (SMAA finds edges in gamma space)
-        dev->SetRenderTarget(0, se);
-        dev->Clear(0, nullptr, D3DCLEAR_TARGET, 0, 1.f, 0);
-        dev->SetVertexShader(s_smVsEdge); dev->SetPixelShader(s_smPsEdge);
-        dev->SetTexture(0, src); SmaaSampler(dev, 0, true, FALSE);
-        SmaaQuad(dev);
-        // 2: how much each pixel takes from its neighbours, from the shape of the edges
-        dev->SetRenderTarget(0, sw);
-        dev->Clear(0, nullptr, D3DCLEAR_TARGET, 0, 1.f, 0);
-        dev->SetVertexShader(s_smVsWeight); dev->SetPixelShader(s_smPsWeight[p.full]);
-        dev->SetTexture(0, s_smEdges); SmaaSampler(dev, 0, true, FALSE);
-        dev->SetTexture(1, s_areaTex); SmaaSampler(dev, 1, true, FALSE);
-        dev->SetTexture(2, s_searchTex); SmaaSampler(dev, 2, false, FALSE);
-        SmaaQuad(dev);
+        SmaaWeights(dev, src, kSmaa[mode == 7 ? 3 : mode - 2], ts ? (s_tsIdx ? 2.f : 1.f) : 0.f, half, rtm);
+        IDirect3DSurface9* se = nullptr;
+        s_smEdges->GetSurfaceLevel(0, &se);
         // 3: the blend, into the target (Temporal SMAA: into the spare target, which the edges are done with)
         dev->SetRenderTarget(0, ts ? se : rt);
         dev->SetRenderState(D3DRS_SRGBWRITEENABLE, ts ? FALSE : srgbWrite);
@@ -1351,7 +1528,10 @@ static bool AaRun(IDirect3DDevice9* dev, IDirect3DTexture9* src, IDirect3DSurfac
             s_tsHist[s_tsSlot]->GetSurfaceLevel(0, &sh);
             s_tsDepthCopy[s_tsIdx]->GetSurfaceLevel(0, &sd);
             dev->GetRenderTarget(1, &rt1); dev->GetRenderTarget(2, &rt2);
-            dev->SetRenderTarget(0, rt);
+            // with grain to add, the resolve goes to the picture's copy (done with by now) and OutPass to the target
+            IDirect3DSurface9* sc = nullptr;
+            bool out = s_grain.on && src == s_smColor && SmaaPS(dev, kCasPs, &s_smPsCas) && SUCCEEDED(src->GetSurfaceLevel(0, &sc));
+            dev->SetRenderTarget(0, out ? sc : rt);
             dev->SetRenderTarget(1, sh);
             dev->SetRenderTarget(2, sd);
             dev->SetRenderState(D3DRS_SRGBWRITEENABLE, FALSE);
@@ -1376,8 +1556,14 @@ static bool AaRun(IDirect3DDevice9* dev, IDirect3DTexture9* src, IDirect3DSurfac
             if (rt1) rt1->Release();
             if (rt2) rt2->Release();
             sh->Release(); sd->Release();
+            if (out) {
+                const float none[4] = {0.f, 0.f, 1.f, 0.f};
+                dev->SetRenderTarget(0, rt);
+                OutPass(dev, src, FALSE, none, half, rtm);
+                sc->Release();
+            }
         }
-        se->Release(); sw->Release();
+        se->Release();
     }
     // the game's state as it was
     dev->SetRenderTarget(0, rt);
@@ -1393,7 +1579,7 @@ static void AaDevice(IDirect3DDevice9* dev) {
     if (s_smDev) {           // a new device: what belonged to the old one is gone with it
         s_smEdges = s_smWeights = s_smColor = s_areaTex = s_searchTex = nullptr; s_smState = nullptr; s_smW = s_smH = 0;
         s_smVsEdge = s_smVsWeight = s_smVsBlend = s_smVsCopy = nullptr;
-        s_smPsEdge = s_smPsWeight[0] = s_smPsWeight[1] = s_smPsBlend = s_smPsCopy = s_smPsFxaa = s_smPsFxaaUltra = s_smPsCas = nullptr;
+        s_smPsEdge = s_smPsWeight[0] = s_smPsWeight[1] = s_smPsBlend = s_smPsCopy = s_smPsFxaa = s_smPsFxaaUltra = s_smPsCas = s_smPsCasGrain = nullptr; GrainDrop();
         s_smPsTsResolve = s_smPsTaa = s_psTaaMask[0] = s_psTaaMask[1] = nullptr;
         s_tsHist[0] = s_tsHist[1] = s_tsHist[2] = s_tsDepthCopy[0] = s_tsDepthCopy[1] = s_tsDepth = nullptr;
         s_taaHist[0] = s_taaHist[1] = s_taaMask[0] = s_taaMask[1] = nullptr; s_taaW = s_taaH = 0; s_taaHistOk = false;
@@ -1500,7 +1686,9 @@ static bool TaaPrepare(IDirect3DDevice9* dev, const D3DSURFACE_DESC& rd) {
         D3DCAPS9 caps = {};
         dev->GetDeviceCaps(&caps);
         HRESULT hr = caps.NumSimultaneousRTs >= 2 ? S_OK : E_FAIL;
-        for (int i = 0; i < 2 && SUCCEEDED(hr); ++i) hr |= dev->CreateTexture(rd.Width, rd.Height, 1, D3DUSAGE_RENDERTARGET, rd.Format, D3DPOOL_DEFAULT, &s_taaHist[i], nullptr);
+        for (int i = 0; i < 2 && SUCCEEDED(hr); ++i)
+            if (FAILED(dev->CreateTexture(rd.Width, rd.Height, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A16B16G16R16F, D3DPOOL_DEFAULT, &s_taaHist[i], nullptr)))
+                hr |= dev->CreateTexture(rd.Width, rd.Height, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &s_taaHist[i], nullptr);
         for (int i = 0; i < 2 && SUCCEEDED(hr); ++i)
             if (FAILED(dev->CreateTexture(rd.Width, rd.Height, 1, D3DUSAGE_RENDERTARGET, D3DFMT_R5G6B5, D3DPOOL_DEFAULT, &s_taaMask[i], nullptr)))
                 hr |= dev->CreateTexture(rd.Width, rd.Height, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8, D3DPOOL_DEFAULT, &s_taaMask[i], nullptr);
@@ -1597,6 +1785,7 @@ static void AaOnBackBuffer(IDirect3DDevice9* dev, IDirect3DSurface9* rt, const c
     bool ran = SUCCEEDED(hr) && AaRun(dev, s_smColor, rt, run, FALSE, FALSE);
     if (s_tsRun) { if (!ran) s_tsHistOk = s_tsHist2Ok = false; s_tsIdx ^= 1; s_tsSlot = (s_tsSlot + 1) % 3; }
     if (s_taaRun) { if (!ran) s_taaHistOk = false; ++s_taaSeq; s_taaMaskOn[s_taaSeq & 1] = false; }
+    s_temporalRan = ran && (s_tsRun || s_taaRun) ? s_temporalRan + 1 : 0;
     s_tsRun = s_taaRun = false;
     if (!ran) return;
     static int logged = -1;
@@ -1619,7 +1808,9 @@ void PostFxAaPresent(IDirect3DDevice9* dev) {
         IDirect3DSurface9* bb = nullptr;
         if (SUCCEEDED(dev->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, &bb)) && bb) { AaOnBackBuffer(dev, bb, "on a frame without HUD"); bb->Release(); }
     }
+    if (!g_aaDone) s_temporalRan = 0;
     g_aaDone = false;
+    GrainDrop();
     float unused[16]; ShadersWorldCamera(unused);        // a new frame: count its cameras afresh
 }
 

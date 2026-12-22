@@ -29,7 +29,7 @@ static float s_fps = 0, s_ms = 0;
 static LRESULT CALLBACK AsmrWndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_MOUSEMOVE) s_lastMouseMsg = GetTickCount();
     if (m == WM_KEYDOWN && w == VK_F8 && g_cfg.dbgTaaKeys && !(l & 0x40000000) && !(GetKeyState(VK_CONTROL) & 0x8000)) PostFxCaptureStart((GetKeyState(VK_SHIFT) & 0x8000) != 0);
-    if (m == WM_KEYDOWN && w == VK_F9 && g_cfg.dbgTaaKeys && !(l & 0x40000000) && !(GetKeyState(VK_CONTROL) & 0x8000)) {
+    if (m == WM_KEYDOWN && w == VK_F6 && g_cfg.dbgTaaKeys && !(l & 0x40000000) && !(GetKeyState(VK_CONTROL) & 0x8000)) {
         static const char* names[9] = {"Anti-aliasing off", "FXAA (the game's)", "SMAA Low", "SMAA Medium", "SMAA High", "SMAA Ultra", "FXAA Ultra", "Temporal SMAA", "TAA"};
         g_cfg.aaMode = (g_cfg.aaMode + 1) % 9;      // debug: compare the anti-aliasing choices
         MenuNote(names[g_cfg.aaMode]);
@@ -325,6 +325,7 @@ static void TabPerformance() {
     if (ImGui::Checkbox("Same distance standing still", &same)) { g_cfg.camStandZoom = !same; Changed(); }
     Tip("The game moves the camera in close when Spider-Man stands still and back out when he walks or runs. "
         "On keeps it at the walking and running distance all the time.");
+    Check("Camera shake", &g_cfg.cameraShake, "The shaking of the camera on hard landings, explosions and big enemies' steps.");
     ImGui::TextDisabled("Camera options apply at once (auto-center in fights: from the next fight).");
 }
 
@@ -341,6 +342,8 @@ static void TabGraphics() {
            "their detail. TAA is the default. Applies at once.");
     if (g_cfg.aaMode == 8)
         SliderF("TAA sharpness", &g_cfg.taaSharp, 0.f, 1.f, "%.2f", "How much TAA's picture is sharpened (contrast-adaptive, so edges do not ring). 0 shows TAA as it blends.");
+    if (g_cfg.aaMode == 8)
+        Check("SMAA where TAA has no history", &g_cfg.taaFallback, "Where TAA has no earlier picture to blend with (something just came into view, the screen's edge, a cut, characters in motion), edges are smoothed with SMAA 1x of the current frame instead. Costs about 0.3 ms at 4K.");
     ImGui::TextDisabled("For supersampling on top, raise Render scale on the Display tab (140%% is about 2x, 200%% is 4x).");
     ImGui::SeparatorText("Quality");
     static const char* pn[] = {"Very Low", "Low", "Medium", "High", "Amazing", "Custom"};
@@ -360,10 +363,9 @@ static void TabGraphics() {
     static const char* so[] = {"Off", "Low", "High"}; static const int sov[] = {0, 1, 3};
     ComboI("Ambient occlusion", &g_cfg.ssao, so, sov, 3);
     static const char* lmh[] = {"Low", "Medium", "High"}; static const int lmhv[] = {1, 2, 3};
-    ComboI("Light shafts", &g_cfg.lightShafts, lmh, lmhv, 3);
+    static const char* ls[] = {"Off", "Low", "Medium", "High"}; static const int lsv[] = {0, 1, 2, 3};
+    ComboI("Light shafts", &g_cfg.lightShafts, ls, lsv, 4, "The beams of light from lamps and through windows. Off applies at once, the quality steps after a restart.");
     ComboI("Particles", &g_cfg.particles, lmh, lmhv, 3);
-    ComboI("Draw distance", &g_cfg.drawDistance, lmh, lmhv, 3,
-           "The launcher's own setting. The PC game does not read it, so it changes nothing; kept only for the launcher.");
     ComboI("City life density", &g_cfg.cityLife, lmh, lmhv, 3,
            "Traffic and pedestrians. PCGamingWiki: Low can stop street-level audio from cutting out on some systems.");
     Check("God rays", &g_cfg.godRays);
@@ -383,6 +385,20 @@ static void TabGraphics() {
     if (s_changed) g_cfg.preset = 5;
     s_changed = s_changed || before;
     ImGui::TextDisabled("Quality options apply after a restart.");
+    static const char* dd[] = {"Original", "Automatic", "150%", "200%", "300%", "400%"}; static const int ddv[] = {0, 1, 150, 200, 300, 400};
+    ComboI("Detail distance", &g_cfg.lodDistance, dd, ddv, 6,
+           "How far away buildings, cars, people and props keep their detailed models, and how far small things are drawn at all. The game was "
+           "set up for a narrow view: a wide field of view alone brought the simple models more than twice as near. Automatic draws as much "
+           "as the PC has time for at your frame rate, from the game's distance up to 4 times as far. Applies at once.");
+    static const char* rd[] = {"Original", "High", "Ultra"}; static const int rdv[] = {0, 1, 2};
+    ComboI("Shadow distance", &g_cfg.shadowRange, rd, rdv, 3,
+           "The sun's shadows in the city. The game stops small things (cars, people, lamps) casting a shadow from about 25 m on and spends most of the "
+           "shadow map close to the camera. High spreads it evenly and keeps the small shadows; Ultra also reaches 1.6 times as far. Applies at once.");
+    Check("Sun shadows from both sides of walls", &g_cfg.shadowTwoSided,
+          "Walls seen from behind the sun cast no shadow in the original (one-sided surfaces), so light leaked through them. Applies at once.");
+    Check("Film grain (the game's)", &g_cfg.gameGrain, "The game's own grain, drawn in some levels and cutscenes. Applies at once.");
+    Check("Color grading (the game's)", &g_cfg.gameGrading, "The game's own color look for each place. Off shows the colors before it. Applies at once.");
+    Check("Fog (the game's)", &g_cfg.gameFog, "The game's own fog and haze. Off gives a clear view into the distance. Applies at once.");
     Check("Sharp shadows on characters (full light boxes)", &g_cfg.shadowFullBoxes,
           "Each shadowed light gets its whole quarter of the shadow map instead of a quarter or half of it: shadows cast onto characters (a collar on a coat, hair on a face) are 2 to 4 times as detailed. Applies at once.");
     Check("Four-tap shadow filter on characters", &g_cfg.shadowTapFix,

@@ -13,12 +13,12 @@ static const Field kFields[] = {
     FI("Display", renderer), FI("Display", width), FI("Display", height), FI("Display", refresh),
     FI("Display", displayMode), FI("Display", renderScale), FI("Display", vsync), FI("Display", aspect),
     FI("FrameRate", fpsCap), FI("FrameRate", showFps), FI("FrameRate", highPrioTimer), FI("FrameRate", steadyTime), FI("FrameRate", physSync), FI("FrameRate", tickSync), FI("FrameRate", smoothCutscenes), FI("FrameRate", lipSyncMs), FI("Display", aspectFix), FI("Display", fovLockCutscenes),
-    FF("Camera", fov), FF("Camera", fovBaseV), FI("Camera", camCenter), FI("Camera", camCombatCenter), FI("Camera", camStandZoom),
+    FF("Camera", fov), FF("Camera", fovBaseV), FI("Camera", camCenter), FI("Camera", camCombatCenter), FI("Camera", camStandZoom), FI("Camera", cameraShake),
     FI("Graphics", preset), FI("Graphics", aa), FI("Graphics", aniso), FI("Graphics", dof),
     FI("Graphics", motionBlur), FI("Graphics", bloom), FI("Graphics", heat), FI("Graphics", halo),
     FI("Graphics", particles), FI("Graphics", lightShafts), FI("Graphics", godRays),
     FI("Graphics", shadowDetail), FI("Graphics", ssao), FI("Graphics", drawDistance),
-    FI("Graphics", cityLife), FI("Graphics", shadowNoPCF), FI("Graphics", shadowRes), FI("Graphics", shadowBiasFix), FI("Graphics", shadowEdgeFix), FI("Graphics", lightLeakFix), FI("Graphics", screenFxFit), FI("Graphics", webRushOverlay), FI("Graphics", hudEdges), FI("Menu", menuHoverTabs), FI("Graphics", lensFlare), FI("Graphics", shadowPerLight), FI("Graphics", shadowTapFix), FI("Graphics", shadowFullBoxes), FI("Graphics", aaMode), FF("PostFX", taaSharp),
+    FI("Graphics", cityLife), FI("Graphics", shadowNoPCF), FI("Graphics", shadowRes), FI("Graphics", shadowRange), FI("Graphics", lodDistance), FI("Graphics", shadowTwoSided), FI("Graphics", gameGrain), FI("Graphics", gameGrading), FI("Graphics", gameFog), FI("Graphics", shadowBiasFix), FI("Graphics", shadowEdgeFix), FI("Graphics", lightLeakFix), FI("Graphics", screenFxFit), FI("Graphics", webRushOverlay), FI("Graphics", hudEdges), FI("Menu", menuHoverTabs), FI("Graphics", lensFlare), FI("Graphics", shadowPerLight), FI("Graphics", shadowTapFix), FI("Graphics", shadowFullBoxes), FI("Graphics", aaMode), FF("PostFX", taaSharp), FI("PostFX", taaFallback),
     FI("PostFX", pfxEnabled), FI("PostFX", pfxPreset),
     FF("PostFX", lumaClamp), FF("PostFX", chroma), FI("PostFX", chromaOn), FI("PostFX", vignetteOn), FI("PostFX", bloomFx), FF("PostFX", bloomAmount),
     FF("PostFX", bloomThreshold), FF("PostFX", bloomRadius), FF("PostFX", exposure),
@@ -165,7 +165,7 @@ static DWORD QualityFlags(const Settings& s) {
     if (s.drawDistance == 1) f |= 0x10000; else if (s.drawDistance >= 3) f |= 0x20000;
     f |= s.halo ? 0x1000 : 0x800;
     if (s.particles == 1) f |= 0x10; else if (s.particles >= 3) f |= 0x20;
-    if (s.lightShafts == 1) f |= 0x40; else if (s.lightShafts == 2) f |= 0x80; else if (s.lightShafts >= 3) f |= 0x100;
+    if (s.lightShafts <= 1) f |= 0x40; else if (s.lightShafts == 2) f |= 0x80; else if (s.lightShafts >= 3) f |= 0x100;
     if (s.godRays) f |= 0x40000;
     static const DWORD sd[5] = {0, 1, 2, 4, 8};
     f |= sd[s.shadowDetail < 0 ? 0 : s.shadowDetail > 4 ? 4 : s.shadowDetail];

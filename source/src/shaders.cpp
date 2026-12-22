@@ -12,6 +12,7 @@
 //  - [Debug] dbgShaderDump=1: every shader's constants go to ASMReborn\shaders.txt and its bytecode to
 //    ASMReborn\shaders\<ps|vs>_<hash>.bin, and the depth of field passes are counted in the log.
 #include "common.h"
+#include <emmintrin.h>
 #include <cmath>
 #include <unordered_map>
 #include <vector>
@@ -35,13 +36,14 @@ static SetPS_t o_SetPS;
 static SetPSB_t o_SetPSB;
 
 struct CtabConst { std::string name; int set, reg, count; };
-struct ShaderInfo { uint32_t hash = 0, len = 0; uint32_t tags = 0; int dofBool = -1, bokehBool = -1, ssaoBool = -1, godBool = -1, godTex = -1; uint32_t shadowBools = 0, sunShadowBools = 0; };
+struct ShaderInfo { uint32_t hash = 0, len = 0; uint32_t tags = 0; int dofBool = -1, bokehBool = -1, ssaoBool = -1, godBool = -1, godTex = -1, fogColor = -1; uint32_t shadowBools = 0, sunShadowBools = 0, grainBools = 0, gradeBools = 0, fogBools = 0; };
 enum : uint32_t { kDofBlur = 1, kDofMix = 2, kShadowMask = 4, kAlphaRef79 = 8, kShadowParams69 = 16, kShadowOffsets = 32, kUsesC65 = 64, kBorderTol = 128, kScatterBox = 256, kParticleVS = 512, kLightPass = 1024, kSkinned = 2048, kFxaaPass = 4096,
                   kGodRayGen = 8192, kGodRayApply = 16384,
-                  kBokehEarly = 32768, kBokehLate = 65536, kPlainPass = 131072, kSsao = 262144, kSsaoBlur = 524288 };
+                  kBokehEarly = 32768, kBokehLate = 65536, kPlainPass = 131072, kSsao = 262144, kSsaoBlur = 524288, kShaft = 1048576 };
 
 static CRITICAL_SECTION s_cs;
 static std::unordered_map<void*, ShaderInfo> s_ps;
+static volatile uint32_t s_shGen = 1;            // counts shaders created
 static FILE* s_index = nullptr;
 
 // Length in DWORDs of SM2/SM3 bytecode (version token .. end token), 0 when it does not look like it.
@@ -118,6 +120,13 @@ static ShaderInfo Describe(const DWORD* code, bool ps) {
         if (ps && c.set == 2 && (c.name == "kf4MaskParam" || c.name == "kf4BrightenColor" || c.name == "kf4RadialParam0")) s.tags |= kGodRayGen;
         if (ps && c.set == 3 && c.name == "GodRayT" && c.reg < 16) { s.tags |= kGodRayApply; s.godTex = c.reg; }
         if (c.name == "bSSAO" && c.set == 0 && c.reg < 16) s.ssaoBool = c.reg;
+        // the final mix's film grain and colour grading (two lookup tables and a tint), and fog wherever it is mixed in
+        if (ps && c.set == 0 && c.reg < 16) {
+            if (c.name == "bGrain") s.grainBools |= 1u << c.reg;
+            if (c.name == "bColorization" || c.name == "bColorizationBlendLUT" || c.name == "bMonochrome") s.gradeBools |= 1u << c.reg;
+            if (c.name == "bFogActive" || c.name == "kPS_bFog") s.fogBools |= 1u << c.reg;
+        }
+        if (ps && c.set == 2 && c.reg < 160 && (c.name == "kPS_FogColor" || c.name == "kf4FogColor")) s.fogColor = c.reg;
         if (c.name.rfind("kbShadowEnable", 0) == 0 && c.set == 0 && c.reg < 16) {
             s.shadowBools |= 1u << c.reg;
             if (c.name == "kbShadowEnable0") s.sunShadowBools |= 1u << c.reg;
@@ -132,6 +141,7 @@ static ShaderInfo Describe(const DWORD* code, bool ps) {
         if (!ps && c.name == "kPTime") s.tags |= kParticleVS;
         if (!ps && c.name.find("Bones") != std::string::npos) s.tags |= kSkinned;   // characters (kf4Bones, kVS_Bones)
         if (ps && c.set == 2 && c.name.rfind("kf4LightShadow", 0) == 0) s.tags |= kLightPass;
+        if (ps && c.set == 2 && (c.name == "kPS_QuadAB" || c.name == "kPS_ShaftColor")) s.tags |= kShaft;   // LightBeam, LightShaftCopy
         if (ps && c.name == "fDPixelSizePS") pixSize = true;
         if (ps && c.name == "Tex" && c.set == 3) texS0 = true;
     }
@@ -383,10 +393,46 @@ static SetVSF_t o_SetVSF;
 // while g_modDraw is set the hooks pass calls straight on and keep nothing, so what they know of the game's state
 // is still right once the pass has put the game's state back.
 volatile bool g_modDraw = false;
+// c0 to c3 are the view-projection. The temporal anti-aliasings move c0 and c1 by a part of a pixel for every draw of the
+// scene (TsJitter). Until 1.14 that was set before and taken back after each of them: two more calls a draw, for
+// thousands of draws with the same camera. Now the moved rows stay in the device (s_devJit) until a draw does not
+// want them or the game sends new ones, and new ones are moved on their way in when the last draw wanted that.
+static uint32_t s_vpVer = 1;                    // counts changes of c0 to c3
+static bool s_devJit = false, s_jitLast = false; static float s_devJx = 0.f, s_devJy = 0.f;
+static bool JitterNow(float* jx, float* jy);
+static inline void MoveRows(float* r, float jx, float jy) {
+    for (int k = 0; k < 4; ++k) { r[k] = s_vsC[0][k] + jx * s_vsC[3][k]; r[4 + k] = s_vsC[1][k] + jy * s_vsC[3][k]; }
+}
+// Copies n shader constants. The compiler makes "rep movs" of a memcpy of unknown length, whose start alone takes
+// longer than the few registers most calls bring; with some forty thousand calls a frame that was noticeable.
+static inline void CopyRegs(float (*to)[4], const float* f, UINT n) {
+    for (UINT i = 0; i < n; ++i) { _mm_storeu_ps(to[i], _mm_loadu_ps(f + i * 4)); __asm__ volatile("" ::: "memory"); }
+}
+static inline bool SameRegs(const float (*a)[4], const float* f, UINT n) {
+    for (UINT i = 0; i < n; ++i)
+        if (_mm_movemask_epi8(_mm_cmpeq_epi32(_mm_castps_si128(_mm_loadu_ps(a[i])), _mm_castps_si128(_mm_loadu_ps(f + i * 4)))) != 0xFFFF) return false;
+    return true;
+}
 static HRESULT WINAPI Hk_SetVSF(IDirect3DDevice9* d, UINT start, const float* f, UINT n) {
     if (g_modDraw) return o_SetVSF(d, start, f, n);
-    if (f) for (UINT i = 0; i < n && start + i < 256; ++i) memcpy(s_vsC[start + i], f + i * 4, 16);
-    return o_SetVSF(d, start, f, n);
+    if (!f || start >= 256) return o_SetVSF(d, start, f, n);
+    UINT keep = std::min(n, 256u - start);
+    if (start >= 4) { CopyRegs(s_vsC + start, f, keep); return o_SetVSF(d, start, f, n); }
+    if (!SameRegs(s_vsC + start, f, std::min(n, 4u - start))) ++s_vpVer;
+    CopyRegs(s_vsC + start, f, keep);
+    if (start == 0 && n >= 2 && n <= 64) {
+        float jx, jy;
+        if (s_jitLast && JitterNow(&jx, &jy)) {
+            alignas(16) float t[64][4]; CopyRegs(t, f, n); MoveRows(t[0], jx, jy);
+            s_devJit = true; s_devJx = jx; s_devJy = jy;
+            return o_SetVSF(d, 0, t[0], n);
+        }
+        s_devJit = false;
+        return o_SetVSF(d, start, f, n);
+    }
+    HRESULT hr = o_SetVSF(d, start, f, n);
+    if (s_devJit) { s_devJit = false; o_SetVSF(d, 0, s_vsC[0], 2); }
+    return hr;
 }
 typedef HRESULT (WINAPI* SetVP_t)(IDirect3DDevice9*, const D3DVIEWPORT9*);
 typedef HRESULT (WINAPI* SetDS_t)(IDirect3DDevice9*, IDirect3DSurface9*);
@@ -743,7 +789,7 @@ struct FlareGroup { uint32_t ps, vs; void* tex; DWORD src, dst; bool particle; i
                     float zn = 0, zf = 0, oxMin = 9, oxMax = -9, cxMin = 9, cxMax = -9; int boxes = 0; };
 // The camera a draw uses, from its view-projection rows (c2 = A c3 - A n in D3D's perspective): near and far plane.
 // The HUD and loading screens use near 0.01, far 15.3; menus far 100; the world near 0.1, far 800 (log, patches.cpp).
-static bool ViewNearFar(float* zn, float* zf) {
+static bool ViewNearFarNow(float* zn, float* zf) {
     const float* z = s_vsC[2]; const float* w = s_vsC[3];
     float ww = w[0] * w[0] + w[1] * w[1] + w[2] * w[2];
     if (ww < 1e-8f) return false;
@@ -752,6 +798,12 @@ static bool ViewNearFar(float* zn, float* zf) {
     float n = (A * w[3] - z[3]) / A;
     *zn = n; *zf = A * n / (A - 1.f);
     return n > 0.f;
+}
+static bool ViewNearFar(float* zn, float* zf) {      // asked several times a draw: worked out when c0 to c3 change
+    static uint32_t ver = 0; static bool ok = false; static float n = 0.f, f = 0.f;
+    if (ver != s_vpVer) { ver = s_vpVer; ok = ViewNearFarNow(&n, &f); }
+    if (ok) { *zn = n; *zf = f; }
+    return ok;
 }
 // Where the draw's world origin lands across the screen (-1 left edge .. 1 right edge).
 static bool OriginNdcX(float* x) {
@@ -902,7 +954,7 @@ static HRESULT WINAPI Hk_CreatePS(IDirect3DDevice9* d, const DWORD* fn, IDirect3
     if (SUCCEEDED(hr) && out && *out) {
         ShaderInfo s = Describe(fn, true);
         EnterCriticalSection(&s_cs);
-        s_ps[*out] = s;
+        s_ps[*out] = s; ++s_shGen;
         LeaveCriticalSection(&s_cs);
     }
     return hr;
@@ -913,21 +965,37 @@ static HRESULT WINAPI Hk_CreateVS(IDirect3DDevice9* d, const DWORD* fn, IDirect3
     if (SUCCEEDED(hr) && out && *out) {
         ShaderInfo s = Describe(fn, false);
         EnterCriticalSection(&s_cs);
-        s_vs[*out] = s;
+        s_vs[*out] = s; ++s_shGen;
         LeaveCriticalSection(&s_cs);
     }
     return hr;
 }
+// What a shader is, without the map and its lock for every bind: a small table of the shaders bound lately, emptied
+// whenever one is created (its address may be an old one's).
+struct InfoSlot { void* p; ShaderInfo info; };
+static InfoSlot s_psCache[1024], s_vsCache[1024];
+static ShaderInfo InfoOf(std::unordered_map<void*, ShaderInfo>& all, InfoSlot* cache, void* p) {
+    if (!p) return ShaderInfo();
+    static uint32_t gen[2] = {0, 0}; uint32_t& g = gen[cache == s_vsCache];
+    if (g != s_shGen) { g = s_shGen; for (int i = 0; i < 1024; ++i) cache[i].p = nullptr; }
+    uint32_t k = (uint32_t)(uintptr_t)p; InfoSlot& e = cache[(k >> 4 ^ k >> 14) & 1023];
+    if (e.p != p) {
+        e.info = ShaderInfo();
+        EnterCriticalSection(&s_cs);
+        auto it = all.find(p);
+        if (it != all.end()) e.info = it->second;
+        LeaveCriticalSection(&s_cs);
+        e.p = p;
+    }
+    return e.info;
+}
 static HRESULT WINAPI Hk_SetVS(IDirect3DDevice9* d, IDirect3DVertexShader9* vs) {
     if (g_modDraw) return o_SetVS(d, vs);
     PerfScope pb(PF_BIND);
-    s_curVsInfo = ShaderInfo();
-    if (vs) {
-        EnterCriticalSection(&s_cs);
-        auto it = s_vs.find(vs);
-        if (it != s_vs.end()) s_curVsInfo = it->second;
-        LeaveCriticalSection(&s_cs);
-    }
+    static uint32_t gen = 0; static void* cur = nullptr;
+    if (vs == cur && gen == s_shGen) return o_SetVS(d, vs);
+    gen = s_shGen; cur = vs;
+    s_curVsInfo = InfoOf(s_vs, s_vsCache, vs);
     return o_SetVS(d, vs);
 }
 static HRESULT WINAPI Hk_SetTex(IDirect3DDevice9* d, DWORD stage, IDirect3DBaseTexture9* t) {
@@ -941,18 +1009,14 @@ static HRESULT WINAPI Hk_SetTex(IDirect3DDevice9* d, DWORD stage, IDirect3DBaseT
 static HRESULT WINAPI Hk_SetPS(IDirect3DDevice9* d, IDirect3DPixelShader9* ps) {
     if (g_modDraw) return o_SetPS(d, ps);
     PerfScope pb(PF_BIND);
+    static uint32_t gen = 0;
+    if (ps == s_curPs && gen == s_shGen) return o_SetPS(d, ps);
+    gen = s_shGen;
     s_curPs = ps;
-    s_curMix = nullptr; s_curBokehReg = -1; s_curGodReg = -1; s_curInfo = ShaderInfo();
-    if (ps) {
-        EnterCriticalSection(&s_cs);
-        auto it = s_ps.find(ps);
-        if (it != s_ps.end()) {
-            if (it->second.bokehBool >= 0 && it->second.bokehBool < 16) { s_curMix = ps; s_curBokehReg = it->second.bokehBool; }
-            s_curGodReg = it->second.godBool;
-            s_curInfo = it->second;
-        }
-        LeaveCriticalSection(&s_cs);
-    }
+    s_curInfo = InfoOf(s_ps, s_psCache, ps);
+    bool mix = s_curInfo.bokehBool >= 0 && s_curInfo.bokehBool < 16;
+    s_curMix = mix ? ps : nullptr; s_curBokehReg = mix ? s_curInfo.bokehBool : -1;
+    s_curGodReg = s_curInfo.godBool;
     NoteBind(ps);
     if (s_curInfo.tags & kFxaaPass) { static int n = 0; if (n < 3) { ++n; Log("Anti-aliasing: the game binds its FXAA shader %08x", s_curInfo.hash); } }
     return o_SetPS(d, ps);
@@ -976,6 +1040,35 @@ struct GodRaysOff {
         if (!g_cfg.godRays && s_curGodReg >= 0 && s_psB[s_curGodReg]) { BOOL f = FALSE; o_SetPSB(d, s_curGodReg, &f, 1); on = true; }
     }
     ~GodRaysOff() { if (on) { BOOL t = TRUE; o_SetPSB(d, s_curGodReg, &t, 1); } }
+};
+// The game's film grain, colour grading and fog off (1.15). Grain and grading are branches of the final mix
+// (PostFXMain: bGrain; bColorization, bColorizationBlendLUT, bMonochrome): with the branch off the shader does not
+// even read their textures. Fog is mixed in by the scene pass (PostFXMainOpaque, bFogActive) and by everything drawn
+// after it (particles, decals, trails, see-through materials) as fog x the fog colour's alpha: branches off, and the
+// colour's alpha 0 where there is no branch. The game's own values are put back after the draw.
+struct LookOff {
+    IDirect3DDevice9* d; uint32_t bools = 0; int fog = -1; bool flat = false;
+    explicit LookOff(IDirect3DDevice9* dev) : d(dev) {
+        bool later = false;                     // the grain is drawn after a temporal anti-aliasing (postfx.cpp)
+        if (s_curInfo.grainBools) for (int i = 0; s_curInfo.grainBools >> i; ++i)
+            if ((s_curInfo.grainBools >> i & 1) && s_psB[i]) {
+                extern bool PostFxTakeGrain(IDirect3DDevice9*, const float (*)[4]), PostFxFlatGrain(IDirect3DDevice9*);
+                if (g_cfg.gameGrain) later = PostFxTakeGrain(d, s_psC + 147); else flat = PostFxFlatGrain(d);
+            }
+        if (g_cfg.gameGrain && g_cfg.gameGrading && g_cfg.gameFog && !later) return;
+        uint32_t want = ((g_cfg.gameGrain && !later) || flat ? 0 : s_curInfo.grainBools) | (g_cfg.gameGrading ? 0 : s_curInfo.gradeBools) | (g_cfg.gameFog ? 0 : s_curInfo.fogBools);
+        for (int i = 0; want >> i; ++i) if ((want >> i & 1) && s_psB[i]) { BOOL f = FALSE; o_SetPSB(d, i, &f, 1); bools |= 1u << i; }
+        if (!g_cfg.gameFog && s_curInfo.fogColor >= 0 && s_psC[s_curInfo.fogColor][3] != 0.f) {
+            fog = s_curInfo.fogColor;
+            float c[4] = {s_psC[fog][0], s_psC[fog][1], s_psC[fog][2], 0.f};
+            o_SetPSF(d, fog, c, 1);
+        }
+    }
+    ~LookOff() {
+        for (int i = 0; bools >> i; ++i) if (bools >> i & 1) { BOOL t = TRUE; o_SetPSB(d, i, &t, 1); }
+        if (fog >= 0) o_SetPSF(d, fog, s_psC[fog], 1);
+        if (flat) { extern void PostFxFlatGrainEnd(IDirect3DDevice9*); PostFxFlatGrainEnd(d); }
+    }
 };
 static IDirect3DTexture9* s_clearTex = nullptr;   // 1x1, all zero: no god rays
 static IDirect3DTexture9* ClearTex(IDirect3DDevice9* d) {
@@ -1112,6 +1205,9 @@ static bool BokehSkip() {
     }
     return skip;
 }
+// LIGHT SHAFTS off: the beams of lamps (LightBeam), the shafts with shadows in them (made into a target of their own)
+// and the pass that adds those to the picture are not drawn.
+static bool ShaftSkip() { return !g_cfg.lightShafts && (s_curInfo.tags & (kShaft | kScatterBox)); }
 static bool GodRaySkip() {
     if (!(s_curInfo.tags & (kGodRayGen | kGodRayApply))) return false;
     static uint32_t seen[8]; static int ns = 0;
@@ -1159,7 +1255,7 @@ struct FxTest {
 
 static HRESULT WINAPI Hk_SetPSF(IDirect3DDevice9* d, UINT start, const float* f, UINT n) {
     if (g_modDraw) return o_SetPSF(d, start, f, n);
-    if (f) for (UINT i = 0; i < n && start + i < 160; ++i) memcpy(s_psC[start + i], f + i * 4, 16);
+    if (f && start < 160) CopyRegs(s_psC + start, f, std::min(n, 160u - start));
     if (g_cfg.dbgFxKeys && f && start <= 79 && start + n > 79) {
         const float* a = f + (79 - start) * 4;
         static float seen[16]; static int ns = 0;
@@ -1450,30 +1546,43 @@ static bool IsOverlayDraw() {
 // with are counted, so the resolve gets the frame's main camera (the most drawn) without the offset.
 struct TsCam { float m[16]; int n; };
 static TsCam s_tsCams[4]; static int s_tsCamN = 0;
+static uint32_t s_tsCamGen = 1;                 // a new frame's list of cameras
 bool ShadersWorldCamera(float* vp) {
     int best = -1;
     for (int i = 0; i < s_tsCamN; ++i) if (best < 0 || s_tsCams[i].n > s_tsCams[best].n) best = i;
     if (best >= 0) memcpy(vp, s_tsCams[best].m, 64);
-    s_tsCamN = 0;
+    s_tsCamN = 0; ++s_tsCamGen;
     return best >= 0;
 }
-struct TsJitter {
-    IDirect3DDevice9* d; bool set = false;
-    explicit TsJitter(IDirect3DDevice9* dev) : d(dev) {
-        if ((g_cfg.aaMode != 7 && g_cfg.aaMode != 8) || s_dsAtlas) return;
-        float zn, zf, jx, jy;
-        if (!ViewNearFar(&zn, &zf) || zn < 0.03f || zn > 1.f || zf < 150.f || zf > 1e5f) return;
-        int i = 0;
-        while (i < s_tsCamN && memcmp(s_tsCams[i].m, s_vsC[0], 64)) ++i;
-        if (i < s_tsCamN) ++s_tsCams[i].n;
-        else if (s_tsCamN < 4) { memcpy(s_tsCams[s_tsCamN].m, s_vsC[0], 64); s_tsCams[s_tsCamN++].n = 1; }
-        if (!AaJitter(&jx, &jy)) return;
-        float r[8];
-        for (int k = 0; k < 4; ++k) { r[k] = s_vsC[0][k] + jx * s_vsC[3][k]; r[4 + k] = s_vsC[1][k] + jy * s_vsC[3][k]; }
-        o_SetVSF(d, 0, r, 2); set = true;
+static bool JitterNow(float* jx, float* jy) {
+    if ((g_cfg.aaMode != 7 && g_cfg.aaMode != 8) || s_dsAtlas) return false;
+    float zn, zf;
+    if (!ViewNearFar(&zn, &zf) || zn < 0.03f || zn > 1.f || zf < 150.f || zf > 1e5f) return false;
+    static uint32_t ver = 0, gen = 0; static int cam = -1;
+    if (ver != s_vpVer || gen != s_tsCamGen) {
+        ver = s_vpVer; gen = s_tsCamGen;
+        for (cam = 0; cam < s_tsCamN && memcmp(s_tsCams[cam].m, s_vsC[0], 64); ++cam) {}
+        if (cam == s_tsCamN) {
+            if (s_tsCamN < 4) { memcpy(s_tsCams[s_tsCamN].m, s_vsC[0], 64); s_tsCams[s_tsCamN++].n = 0; }
+            else cam = -1;
+        }
     }
-    ~TsJitter() { if (set) o_SetVSF(d, 0, s_vsC[0], 2); }
-};
+    if (cam >= 0) ++s_tsCams[cam].n;
+    return AaJitter(jx, jy);
+}
+static void PlainView(IDirect3DDevice9* d) { if (s_devJit) { s_devJit = false; o_SetVSF(d, 0, s_vsC[0], 2); } }
+// Before a draw: the device's view rows as it needs them.
+static bool TsJitter(IDirect3DDevice9* d) {
+    float jx, jy;
+    bool want = JitterNow(&jx, &jy);
+    s_jitLast = want;
+    if (!want) { PlainView(d); return false; }
+    if (!s_devJit || jx != s_devJx || jy != s_devJy) {
+        float r[8]; MoveRows(r, jx, jy);
+        o_SetVSF(d, 0, r, 2); s_devJit = true; s_devJx = jx; s_devJy = jy;
+    }
+    return true;
+}
 // TAA's character mask (postfx.cpp): each draw with bones (a character) that the offset moved is drawn a second
 // time into the mask, the same way (its own vertex shader and constants, so the same place and depth), with a pixel
 // shader that writes 1, depth test "less or equal" against what the first drawing left and no depth write. Every
@@ -1566,7 +1675,7 @@ struct ScreenOverlay {
         for (int i = 0; i < 4; ++i) { r[i] = s_vsC[0][i] * k * sx; r[4 + i] = s_vsC[1][i] * k; }
         o_SetVSF(d, 0, r, 2); set = true;
     }
-    ~ScreenOverlay() { if (set) o_SetVSF(d, 0, s_vsC[0], 2); }
+    ~ScreenOverlay() { if (set) { s_devJit = false; o_SetVSF(d, 0, s_vsC[0], 2); } }
 };
 // HUD at the screen's edges (ultrawide). The game lays its HUD out for 16:9 and draws it as a small 3D scene with
 // its own camera (near 0.01, far 15.3; menus use far 100); on a wider screen it sits in the middle 16:9 part
@@ -1608,9 +1717,10 @@ struct HudEdges {
         for (int i = 0; i < 4; ++i) r[i] = s_vsC[0][i] + sh * s_vsC[3][i];
         o_SetVSF(d, 0, r, 1); set = true;
     }
-    ~HudEdges() { if (set) o_SetVSF(d, 0, s_vsC[0], 1); }
+    ~HudEdges() { if (set) { s_devJit = false; o_SetVSF(d, 0, s_vsC[0], 2); } }
 };
 static void BiasForDraw(IDirect3DDevice9* d);
+static void CullForDraw(IDirect3DDevice9* d);
 // The game's FXAA draw: the anti-aliasing setting decides what is drawn there (PostFxGameAa).
 // Otherwise the first draw of a frame with a HUD or menu camera (a near plane under 0.05; the world's is 0.1) has the
 // picture smoothed before it (PostFxAaBeforeUi).
@@ -1731,18 +1841,68 @@ static void GpuKeys() {
     bool k = (GetAsyncKeyState(VK_F11) & 0x8000) != 0;
     if (k && !f11 && !s_gprof) { s_gprof = 1; Log("GPU profile requested"); }
     f11 = k;
+    static bool f9 = false;
+    k = (GetAsyncKeyState(VK_F9) & 0x8000) != 0;
+    if (k && !f9) {   // read the settings file again: anything that applies at once does
+        extern void PatchesUpdate();
+        SettingsLoad(); PatchesUpdate();
+        extern float g_shSplitDbg[4];
+        extern void DbgPokesRead(); DbgPokesRead();
+        wchar_t v[64]; std::wstring ini = g_modDir + L"ASMReborn.ini";
+        for (int i = 0; i < 4; ++i) g_shSplitDbg[i] = 0.f;
+        if (GetPrivateProfileStringW(L"Debug", L"dbgSplits", L"", v, 64, ini.c_str())) swscanf(v, L"%f,%f,%f,%f", &g_shSplitDbg[0], &g_shSplitDbg[1], &g_shSplitDbg[2], &g_shSplitDbg[3]);
+        Log("Settings read again (debug, F9)");
+    }
+    f9 = k;
     static bool f10 = false;
     k = (GetAsyncKeyState(VK_F10) & 0x8000) != 0;
     if (k && !f10) { g_keepUnused = !g_keepUnused; Log("Unused passes (debug): %s", g_keepUnused ? "drawn, as the game does" : "left out"); }
     f10 = k;
 }
-static HRESULT WINAPI Hk_DrawP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, UINT b) { if (g_modDraw) return o_DrawP(d, t, a, b); PerfScope pm(PF_DRAWMOD); if (GameAaDraw(d)) return D3D_OK; s_dv = {1, a, PrimVerts(t, b), nullptr, 0}; NoteDraw(); CharNote(); BiasForDraw(d); ShadowLogDraw(); LightLogDraw(d); FlareLogDraw(d); if (FlareSkip() || GodRaySkip() || BokehSkip()) return D3D_OK; GpuDraw(d); ShadowJit j(d); EdgeGuard eg(d); LabLight ll(d); TsJitter tj(d); ScreenOverlay so(d); HudEdges he(d); BokehOff g(d); GodRaysOff gr(d); GodRayApplyOff ga(d); AoLight ao(d); FxTest x(d); if (x.skip || so.skip) return D3D_OK; HRESULT hr; { PerfScope pd(PF_DRAW); hr = o_DrawP(d, t, a, b); } LightDumpAfter(d, [&] { o_DrawP(d, t, a, b); }); TaaMaskAfter(d, tj.set, [&] { o_DrawP(d, t, a, b); }); return hr; }
-static HRESULT WINAPI Hk_DrawIP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, INT a, UINT b, UINT c, UINT e, UINT f) { if (g_modDraw) return o_DrawIP(d, t, a, b, c, e, f); PerfScope pm(PF_DRAWMOD); if (GameAaDraw(d)) return D3D_OK; s_dv = {2, (UINT)(a + (INT)b), c, nullptr, 0}; NoteDraw(); CharNote(); BiasForDraw(d); ShadowLogDraw(); LightLogDraw(d); FlareLogDraw(d); if (FlareSkip() || GodRaySkip() || BokehSkip()) return D3D_OK; GpuDraw(d); ShadowJit j(d); EdgeGuard eg(d); LabLight ll(d); TsJitter tj(d); ScreenOverlay so(d); HudEdges he(d); BokehOff g(d); GodRaysOff gr(d); GodRayApplyOff ga(d); AoLight ao(d); FxTest x(d); if (x.skip || so.skip) return D3D_OK; HRESULT hr; { PerfScope pd(PF_DRAW); hr = o_DrawIP(d, t, a, b, c, e, f); } LightDumpAfter(d, [&] { o_DrawIP(d, t, a, b, c, e, f); }); TaaMaskAfter(d, tj.set, [&] { o_DrawIP(d, t, a, b, c, e, f); }); return hr; }
-static HRESULT WINAPI Hk_DrawPUP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, const void* b, UINT c) { if (g_modDraw) return o_DrawPUP(d, t, a, b, c); PerfScope pm(PF_DRAWMOD); if (GameAaDraw(d)) return D3D_OK; s_dv = {3, 0, PrimVerts(t, a), b, c}; NoteDraw(); CharNote(); BiasForDraw(d); ShadowLogDraw(); LightLogDraw(d); FlareLogDraw(d); if (FlareSkip() || GodRaySkip() || BokehSkip()) return D3D_OK; GpuDraw(d); ShadowJit j(d); EdgeGuard eg(d); LabLight ll(d); TsJitter tj(d); ScreenOverlay so(d); HudEdges he(d); BokehOff g(d); GodRaysOff gr(d); GodRayApplyOff ga(d); AoLight ao(d); FxTest x(d); if (x.skip || so.skip) return D3D_OK; HRESULT hr; { PerfScope pd(PF_DRAW); hr = o_DrawPUP(d, t, a, b, c); } LightDumpAfter(d, [&] { o_DrawPUP(d, t, a, b, c); }); TaaMaskAfter(d, tj.set, [&] { o_DrawPUP(d, t, a, b, c); }); return hr; }
+// Every draw of the game's.
+template <class F> static HRESULT GameDraw(IDirect3DDevice9* d, F draw) {
+    PerfScope pm(PF_DRAWMOD);
+    if (s_dsAtlas && !(s_shLog | s_gprof | s_flLog) && !g_cfg.dbgFxKeys) {     // into the shadow map: only these three matter
+        PlainView(d); BiasForDraw(d); CullForDraw(d);
+        PerfScope pd(PF_DRAW);
+        return draw();
+    }
+    if (GameAaDraw(d)) return D3D_OK;
+    NoteDraw(); CharNote(); BiasForDraw(d); CullForDraw(d); ShadowLogDraw(); LightLogDraw(d); FlareLogDraw(d);
+    if (FlareSkip() || GodRaySkip() || ShaftSkip() || BokehSkip()) return D3D_OK;
+    GpuDraw(d);
+    ShadowJit j(d); EdgeGuard eg(d); LabLight ll(d);
+    bool moved = TsJitter(d);
+    ScreenOverlay so(d); HudEdges he(d); BokehOff g(d); GodRaysOff gr(d); GodRayApplyOff ga(d); LookOff lo(d); AoLight ao(d); FxTest x(d);
+    if (x.skip || so.skip) return D3D_OK;
+    HRESULT hr;
+    { PerfScope pd(PF_DRAW); hr = draw(); }
+    LightDumpAfter(d, draw);
+    TaaMaskAfter(d, moved, draw);
+    return hr;
+}
+static HRESULT WINAPI Hk_DrawP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, UINT b) {
+    if (g_modDraw) return o_DrawP(d, t, a, b);
+    s_dv = {1, a, PrimVerts(t, b), nullptr, 0};
+    return GameDraw(d, [&] { return o_DrawP(d, t, a, b); });
+}
+static HRESULT WINAPI Hk_DrawIP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, INT a, UINT b, UINT c, UINT e, UINT f) {
+    if (g_modDraw) return o_DrawIP(d, t, a, b, c, e, f);
+    s_dv = {2, (UINT)(a + (INT)b), c, nullptr, 0};
+    return GameDraw(d, [&] { return o_DrawIP(d, t, a, b, c, e, f); });
+}
+static HRESULT WINAPI Hk_DrawPUP(IDirect3DDevice9* d, D3DPRIMITIVETYPE t, UINT a, const void* b, UINT c) {
+    if (g_modDraw) return o_DrawPUP(d, t, a, b, c);
+    s_dv = {3, 0, PrimVerts(t, a), b, c};
+    return GameDraw(d, [&] { return o_DrawPUP(d, t, a, b, c); });
+}
 static DWORD ScaleBias(DWORD v, bool slope, bool skinned);
+static DWORD s_rawCull = D3DCULL_CCW;       // the cull mode the game asked for
+static bool s_cullForced = false;           // none is set instead (CullForDraw)
 static bool s_biasSkinned = false;          // the slope bias last sent was the characters' amount
 static HRESULT WINAPI Hk_SetRS(IDirect3DDevice9* d, D3DRENDERSTATETYPE s, DWORD v) {
     if (g_modDraw) return o_SetRS(d, s, v);
+    if (s == D3DRS_CULLMODE) { s_rawCull = v; if (s_cullForced) return D3D_OK; }
     if (s == D3DRS_DEPTHBIAS) s_rawConst = v;
     else if (s == D3DRS_ALPHABLENDENABLE) s_rsBlend = v;
     else if (s == D3DRS_SRCBLEND) s_rsSrc = v;
@@ -1793,6 +1953,16 @@ static void BiasForDraw(IDirect3DDevice9* d) {
     if (sk == s_biasSkinned) return;
     s_biasSkinned = sk;
     o_SetRS(d, D3DRS_SLOPESCALEDEPTHBIAS, ScaleBias(s_rawSlope, true, sk));
+}
+// The game leaves the far side of every surface out of the shadow map, as it does on screen. Walls, roofs and signs
+// that only have the one side you see then cast nothing when the sun is behind them, and the ground in front of them
+// is lit through them. The sun's cascades (slope bias -0.5; the other lights use -2) take both sides instead.
+static void CullForDraw(IDirect3DDevice9* d) {
+    bool want = false;
+    if (s_dsAtlas && g_cfg.shadowTwoSided) { float f; memcpy(&f, &s_rawSlope, 4); want = f < 0.f && f > -1.f; }
+    if (want == s_cullForced || !o_SetRS) return;
+    s_cullForced = want;
+    o_SetRS(d, D3DRS_CULLMODE, want ? (DWORD)D3DCULL_NONE : s_rawCull);
 }
 static HRESULT WINAPI Hk_SetPSB(IDirect3DDevice9* d, UINT start, const BOOL* b, UINT n) {
     if (g_modDraw) return o_SetPSB(d, start, b, n);

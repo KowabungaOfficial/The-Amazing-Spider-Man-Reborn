@@ -46,17 +46,12 @@ static void Forget(void* o) {
 }
 
 // -1 when the object is gone or not a CutscenePlayer any more
-static int StateOf(void* obj, uint8_t* flags, uint8_t* flags2) {
-    uint8_t* o = (uint8_t*)obj;
-    if (!Readable(o, 0xd0) || *(uint32_t*)o != (uint32_t)(uintptr_t)GL(0x1047b8c4)) return -1;
-    uint8_t* st;
-    if (o[0xe] == 1) st = o + 0x10;
-    else {
-        uint8_t* arr = *(uint8_t**)(o + 0x10);
-        st = arr + o[0xf] * 12;
-        if (!Readable(st, 12)) return -1;
-    }
-    *flags = o[0xc8]; *flags2 = o[0xc9];
+static int StateOf(void* obj, uint8_t* flags, uint8_t* flags2, uint32_t* takes) {
+    alignas(4) uint8_t o[0xd0], st[12];
+    if (!SafeCopy(o, obj, sizeof(o)) || *(uint32_t*)o != (uint32_t)(uintptr_t)GL(0x1047b8c4)) return -1;
+    if (o[0xe] == 1) memcpy(st, o + 0x10, 12);
+    else if (!SafeCopy(st, *(uint8_t**)(o + 0x10) + o[0xf] * 12, 12)) return -1;
+    *flags = o[0xc8]; *flags2 = o[0xc9]; *takes = *(uint32_t*)(o + 0x30) & 1;
     return st[1];
 }
 
@@ -153,8 +148,8 @@ static void* __fastcall Hk_LsDtor(void* self, void* edx, int flags) {
 bool LoadingScreenUp() {
     if (!s_gl) return false;
     for (int i = 0; i < kLsMax; ++i) {
-        const uint8_t* o = (const uint8_t*)s_ls[i];
-        if (!o || !Readable(o, 0x70) || *(const uint32_t*)o != (uint32_t)(uintptr_t)GL(0x1047c044)) continue;
+        alignas(4) uint8_t o[0x70];
+        if (!s_ls[i] || !SafeCopy(o, (const void*)s_ls[i], sizeof(o)) || *(const uint32_t*)o != (uint32_t)(uintptr_t)GL(0x1047c044)) continue;
         uint8_t st = o[0xe] == 1 ? o[0x11] : 0xff;
         if (st >= 2 && st <= 4 && *(const uint32_t*)(o + 0x64) != 0xffffffffu) return true;
     }
@@ -220,12 +215,12 @@ void CutsceneFrame() {
     for (int i = 0; i < kMax; ++i) {
         void* o = s_obj[i];
         if (!o) continue;
-        uint8_t f = 0, f2 = 0;
-        int s = StateOf(o, &f, &f2);
+        uint8_t f = 0, f2 = 0; uint32_t takes = 0;
+        int s = StateOf(o, &f, &f2, &takes);
         if (s < 0) { Forget(o); continue; }
         // playing (state 3) a cutscene that takes the camera (+0x30 bit 0: the player tells the camera manager,
         // event 0xa7c97dfd, when it starts); scenery animations that play during gameplay leave that bit clear
-        if (s == 3 && (*(const uint32_t*)((const uint8_t*)o + 0x30) & 1)) ++players;
+        if (s == 3 && takes) ++players;
         if (g_cfg.dbgCutsceneProbe && (s != s_lastState[i] || f != s_lastFlags[i] || f2 != s_lastFlags2[i])) {
             static int n = 0;
             const uint8_t* ob = (const uint8_t*)o;
@@ -242,7 +237,8 @@ void CutsceneFrame() {
     // cameras, 3 before a level has a camera.
     int camKind = -1;
     void* cm = s_cm;
-    if (cm && Readable(cm, 0x400) && *(uint32_t*)cm == (uint32_t)(uintptr_t)GL(0x1047cd7c)) camKind = *(const int*)((const uint8_t*)cm + 0x3f8);
+    uint32_t cmVt = 0, cmKind = 0;
+    if (cm && SafeCopy(&cmVt, cm, 4) && cmVt == (uint32_t)(uintptr_t)GL(0x1047cd7c) && SafeCopy(&cmKind, (const uint8_t*)cm + 0x3f8, 4)) camKind = (int)cmKind;
     LONG active = players > 0 && camKind == 2;
     if (g_cfg.dbgCutsceneProbe) {
         static int lastKind = -2;

@@ -330,7 +330,7 @@ void ButtonsTextureCreated(void* t) {   // a new texture where an old one was
 IDirect3DBaseTexture9* ButtonsSwap(IDirect3DDevice9* d, IDirect3DBaseTexture9* t) {
     if (!t || !s_count) return t;
     bool font = false;
-    for (auto f : s_fast) if (f && (IDirect3DBaseTexture9*)f == t) { font = true; break; }
+    for (auto& f : s_fast) { IDirect3DBaseTexture9* k = f; if (!k) break; if (k == t) { font = true; break; } }
     if (!font) return t;
     int style = (int)g_padStyle;
     if (style < 0 || style > 2) style = 0;
