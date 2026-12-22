@@ -15,7 +15,7 @@
 volatile bool g_menuOpen = false;
 static DWORD s_menuClosedAt = 0;   // keys used to close the menu must not reach the game
 int g_mouseDX = 0, g_mouseDY = 0, g_mouseButtons = 0;
-volatile DWORD g_lastMouseMove = 0, g_lastPadKey = 0;
+volatile DWORD g_lastMouseMove = 0, g_lastPadKey = 0, g_lastStick = 0;   // ... and the controller's right stick
 volatile LONG g_gameWheel = 0;
 
 typedef DWORD (WINAPI* XInputGetState_t)(DWORD, XINPUT_STATE*);
@@ -311,6 +311,7 @@ static void HideVirtualPadKeys(BYTE* keys) {
 static bool IsVirtualPadKey(DWORD dik) {
     if (PadKeysHidden()) for (const VKey& k : kVPad) if (k.dik == dik) return true;
     if (g_cfg.dbgPadTest) for (BYTE k : kPadTestKeys) if (k == dik) return true;
+    if (g_cfg.dbgPadTest && s_testLast >= 0 && (dik == DIK_Z || dik == DIK_X || dik == DIK_C || dik == DIK_V)) return true;
     return false;
 }
 
@@ -321,6 +322,12 @@ static bool IsVirtualPadKey(DWORD dik) {
 // meanwhile. 9 starts or stops a swing run (left stick forward and the right trigger held, for repeatable travel
 // through the city when measuring), 6 the same with the camera turning slowly right. Numpad 4 / 6 / 8 / 2 or Z / X / C / V: the right stick.
 static SDL_JoystickID s_testPads[4] = {};
+static bool SDLCALL TestPadRumble(void*, Uint16 low, Uint16 high) {
+    static Uint16 l = 0, h = 0; static int n = 0;
+    if ((l != low || h != high) && n < 200) { ++n; Log("Pad test: vibration %u %u", low, high); }
+    l = low; h = high;
+    return true;
+}
 static void PadTestFrame() {
     if (!g_cfg.dbgPadTest || !s_sdlInit) return;
     static bool prev[4] = {};
@@ -344,6 +351,7 @@ static void PadTestFrame() {
                 desc.vendor_id = kinds[k - 1].vid;
                 desc.product_id = kinds[k - 1].pid;
                 desc.name = kinds[k - 1].name;
+                desc.Rumble = &TestPadRumble;
                 SDL_JoystickID id = SDL_AttachVirtualJoystick(&desc);
                 Log("Pad test: %s plugged in%s", kinds[k - 1].name, id ? "" : " - failed");
                 if (id && SDL_OpenJoystick(id)) { s_testPads[k] = id; s_testLast = k; }   // kept open: its buttons are set below
@@ -655,6 +663,7 @@ static DWORD WINAPI My_XInputGetState(DWORD idx, XINPUT_STATE* st) {
     if (g.wButtons || g.bLeftTrigger > 60 || g.bRightTrigger > 60 || abs(g.sThumbLX) > 12000 || abs(g.sThumbLY) > 12000 ||
         abs(g.sThumbRX) > 12000 || abs(g.sThumbRY) > 12000)
         g_lastPadKey = GetTickCount();
+    if (abs(g.sThumbRX) > 9000 || abs(g.sThumbRY) > 9000) g_lastStick = GetTickCount();
     if (idx == 0) {
         WORD hide = ComboUpdate(g.wButtons);
         if (s_closeLock) { s_closeLock &= g.wButtons; hide |= s_closeLock; }
@@ -669,13 +678,18 @@ static DWORD WINAPI My_XInputGetState(DWORD idx, XINPUT_STATE* st) {
         if (g_cfg.deadzoneR > 0 || g_cfg.camSensX != 1.f || g_cfg.camSensY != 1.f || g_cfg.stickCurve != 1.f || g_cfg.invertX || g_cfg.invertY) {
             SHORT x = g.sThumbRX, y = g.sThumbRY;
             Stick(x, y, g_cfg.deadzoneR, 1.f, g_cfg.stickCurve, g_cfg.invertX != 0, g_cfg.invertY != 0);
-            g.sThumbRX = Clamp16(x * g_cfg.camSensX);
-            g.sThumbRY = Clamp16(y * g_cfg.camSensY);
+            // above 100% the stick stays as it is and the cameras themselves turn faster (camera.cpp, StickApply)
+            g.sThumbRX = Clamp16(x * std::min(g_cfg.camSensX, 1.f));
+            g.sThumbRY = Clamp16(y * std::min(g_cfg.camSensY, 1.f));
         }
     }
     if (idx == 0) {
         if (s_slot0Synth) KeyEvents(g);
         else { s_keyHead = s_keyTail = 0; s_keyPrevBtn = 0; s_keyPrevLT = s_keyPrevRT = false; }
+    }
+    if (g_cfg.dbgPadTest && idx == 0) {
+        static int qx = 0, qy = 0, n = 0; int x = g.sThumbRX / 4096, y = g.sThumbRY / 4096;
+        if ((x != qx || y != qy) && n < 300) { ++n; qx = x; qy = y; Log("Pad test: the game's right stick %d %d", g.sThumbRX, g.sThumbRY); }
     }
     if (idx < 4) {
         if (memcmp(&s_lastOut[idx].Gamepad, &g, sizeof(g))) { s_lastOut[idx].Gamepad = g; ++s_packet[idx]; }

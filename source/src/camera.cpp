@@ -9,7 +9,9 @@
 //   payload +0x168  distance while walking and running (2.2 and 3; the camera eases between the two, which is the
 //                   zoom in when Spider-Man stops);
 //   payload +0x98   how fast the camera turns back behind Spider-Man, in degrees per second (90; 0: it never does);
-//   payload +0x80   pitch (10 degrees).
+//   payload +0x80   pitch (10 degrees);
+//   payload +0x8C, +0x90  how fast the camera turns sideways and up / down with the stick all the way, in degrees per
+//                   second (180 in most, 100 to 130 in a few). CAMERA SPEED above 100% raises these.
 // Only data is changed: no code, no hooks.
 #include "common.h"
 #include <vector>
@@ -102,14 +104,16 @@ static float WantDist(const CamKnown& c) {
 // next jump or landing. Found with a marker value in the standing distance (dbgFxKeys, Ctrl+Shift+F6 / F7): the
 // camera in use keeps, in the game's heap,
 //   X + 0x000   the standing distance (block data +0x70), followed by its other converted values (X + 0x00C is
-//               block data +0x78; X + 0x050 the auto-centering speed in radians per second, block data +0x94);
+//               block data +0x78; X + 0x050 the auto-centering speed in radians per second, block data +0x94;
+//               X + 0x03C and +0x040 the stick's turn speeds, block data +0x88 / +0x8C, and +0x044 / +0x048 five times
+//               those: how fast the turn gets there);
 //   X + 0x198   a table of distance / height / depth / pitch for each way of moving: standing first (the standing
 //               distance, block data +0x74, +0x78, the pitch in radians), then walking (block data +0x164, ...).
 // When a setting changes, the memory is searched for these (every value checked against the block) and the
 // standing distance and turn speed are changed there too, so the change shows at once. The search runs in a
 // thread of its own (about 0.2 s).
-static const uint32_t kLiveTable = 0x198, kLiveSpeed = 0x50;
-struct LiveJob { float dist, distMove, speed, newDist, newSpeed; uint32_t b74, b78, b164; };
+static const uint32_t kLiveTable = 0x198, kLiveSpeed = 0x50, kLiveStick = 0x3C, kLiveStickAcc = 0x44;
+struct LiveJob { float dist, distMove, speed, newDist, newSpeed; uint32_t b74, b78, b164; float stick[2], newStick[2]; };
 static CRITICAL_SECTION s_liveLock;
 static std::vector<LiveJob> s_liveJobs;
 static HANDLE s_liveEvent = nullptr;
@@ -146,6 +150,16 @@ static void LiveApply(const std::vector<LiveJob>& jobs) {
                     float sp; memcpy(&sp, &w[i + kLiveSpeed / 4], 4);
                     bool spOk = fabsf(sp - Rad(j.speed)) < 1e-4f || fabsf(sp - Rad(j.speed * 0.5f)) < 1e-4f || fabsf(sp) < 1e-6f;
                     if (spOk && fabsf(sp - Rad(j.newSpeed)) > 1e-6f) WriteMemF(at + kLiveSpeed, Rad(j.newSpeed));
+                    for (int k = 0; k < 2; ++k) {
+                        float now; memcpy(&now, &w[i + kLiveStick / 4 + k], 4);
+                        // what it can be: the game's speed, or that times what the setting was
+                        if (j.stick[k] > 1.f && now >= Rad(j.stick[k]) * 0.999f && now <= Rad(j.stick[k]) * 4.01f && fabsf(now - Rad(j.newStick[k])) > 1e-5f) {
+                            float acc; memcpy(&acc, &w[i + kLiveStickAcc / 4 + k], 4);
+                            WriteMemF(at + kLiveStick + 4 * k, Rad(j.newStick[k]));
+                            if (fabsf(acc - 5.f * now) < 0.01f * now) WriteMemF(at + kLiveStickAcc + 4 * k, 5.f * Rad(j.newStick[k]));
+                        }
+                    }
+                    if (g_cfg.dbgPerf) { const float* f = (const float*)&w[i]; for (int r = 0; r < 0x60 / 4; r += 8) Log("Camera in use %p +%03X: %g %g %g %g %g %g %g %g", at, r * 4, f[r], f[r + 1], f[r + 2], f[r + 3], f[r + 4], f[r + 5], f[r + 6], f[r + 7]); }
                     ++places;
                     if (g_cfg.dbgFxKeys) Log("Camera debug: camera in use at %p: distance %g -> %g, turn %g -> %g%s", at, *(float*)&v, j.newDist,
                                              sp, Rad(j.newSpeed), spOk ? "" : " (turn speed not recognised, left)");
@@ -258,6 +272,44 @@ static void ShakeApply(uint8_t* block) {
     SetEvent(s_shakeEvent);
 }
 
+// CAMERA SPEED X / Y above 100%: the stick is at its end at 100%, so the cameras' own speeds are raised. Every camera
+// block takes part (swinging, crawling, fights...). Once a second, and only while a speed is above 100% or was.
+static const uint32_t kOffStick = 0x88;                          // data offset of the two speeds
+struct StickSpeed { uint8_t* data; uint32_t id; float game[2], set[2]; };
+static std::vector<StickSpeed> s_stick;
+extern volatile DWORD g_lastMouseMove, g_lastStick;
+// The factor for one axis: 1 up to 100% (the stick itself is scaled then) and while the mouse is what turns the camera.
+static float StickFactor(int axis) {
+    float k = axis ? g_cfg.camSensY : g_cfg.camSensX;
+    const DWORD m = g_lastMouseMove, st = g_lastStick;
+    if (k <= 1.f || (m && (int)(m - st) > 0)) return 1.f;
+    return std::min(k, 4.f);
+}
+static float StickWant(float game, int axis) { return game > 1.f ? game * StickFactor(axis) : game; }
+static void StickApply() {
+    static DWORD last = 0; static float lx = 1.f, ly = 1.f; static bool on = false;
+    const float fx = StickFactor(0), fy = StickFactor(1);
+    const bool want = fx > 1.f || fy > 1.f, changed = lx != fx || ly != fy;
+    DWORD now = GetTickCount();
+    if ((!want && !on) || (!changed && now - last < 1000)) return;
+    last = now; lx = fx; ly = fy; on = want;
+    static TBlock blocks[8192];
+    int n = TableBlocks(blocks, 8192, false);
+    std::vector<StickSpeed> keep;
+    for (int i = 0; i < n; ++i) {
+        uint8_t* d = blocks[i].data;
+        if (!LooksLikeCamera(d)) continue;
+        float cur[2];
+        if (!ReadMem(d + kOffStick, cur, 8) || !(cur[0] >= 0.f && cur[0] < 3000.f && cur[1] >= 0.f && cur[1] < 3000.f)) continue;
+        StickSpeed e = {d, blocks[i].id, {cur[0], cur[1]}, {cur[0], cur[1]}};
+        for (auto& o : s_stick) if (o.data == d && o.id == e.id && o.set[0] == cur[0] && o.set[1] == cur[1]) e = o;
+        for (int k = 0; k < 2; ++k) { float v = StickWant(e.game[k], k); if (v != e.set[k] && WriteMemF(d + kOffStick + 4 * k, v)) e.set[k] = v; }
+        keep.push_back(e);
+    }
+    if (keep.size() != s_stick.size() || changed) { static int logs = 0; if (++logs <= 40) Log("Camera turn speed %.0f%% / %.0f%% (%d cameras)", fx * 100.f, fy * 100.f, (int)keep.size()); }
+    s_stick.swap(keep);
+}
+
 // Every quarter second: new blocks get their values, changed settings are written, and blocks the game has let
 // go of are forgotten. A block is only written while it is still in the table and still holds what was written.
 static void CamApply(bool force) {
@@ -266,6 +318,11 @@ static void CamApply(bool force) {
     if (!force && now - last < 250) return;
     last = now;
     if (!TableKnown()) return;
+    static float sx = 1.f, sy = 1.f;
+    const float fx = StickFactor(0), fy = StickFactor(1);
+    const bool stickChanged = sx != fx || sy != fy;
+    sx = fx; sy = fy;
+    StickApply();
     TBlock blocks[64];
     int n = TableBlocks(blocks, 64, true);
     std::vector<CamKnown> keep;
@@ -301,8 +358,12 @@ static void CamApply(bool force) {
         bool changed = false;
         if (ws != c.setSpeed && WriteMemF(d + kOffSpeed, ws)) { c.setSpeed = ws; changed = true; }
         if (wd != c.setDist && WriteMemF(d + kOffDist, wd)) { c.setDist = wd; changed = true; }
+        if (stickChanged) changed = true;
         if (changed && k) {          // a setting changed (not a block just loaded): the camera in use too
-            LiveJob j = {c.dist, c.distMove, c.speed, wd, ws, 0, 0, 0};
+            LiveJob j = {c.dist, c.distMove, c.speed, wd, ws, 0, 0, 0, {0, 0}, {0, 0}};
+            float st[2];
+            if (ReadMem(d + kOffStick, st, 8)) for (int q = 0; q < 2; ++q) j.stick[q] = j.newStick[q] = st[q];
+            for (auto& o : s_stick) if (o.data == d && o.id == c.id) for (int q = 0; q < 2; ++q) { j.stick[q] = o.game[q]; j.newStick[q] = o.set[q]; }
             if (ReadMem(d + 0x74, &j.b74, 4) && ReadMem(d + 0x78, &j.b78, 4) && ReadMem(d + kOffDistMove, &j.b164, 4)) live.push_back(j);
         }
         keep.push_back(c);

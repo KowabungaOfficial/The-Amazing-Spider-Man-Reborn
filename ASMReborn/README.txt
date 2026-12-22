@@ -1,4 +1,4 @@
-Amazing Spider-Man Reborn 1.14
+Amazing Spider-Man Reborn 1.15
 ==============================
 
 Modern PC fixes and options for The Amazing Spider-Man (2012, Beenox).
@@ -8,6 +8,72 @@ All settings are in the game: press F1, or Back + Start on a controller
 keyboard or mouse. The video and graphics settings are also in the game's
 own Settings menu, in new tabs (CONTROLLER, VIDEO and GRAPHICS), in all six
 of the game's languages.
+
+
+NEW IN 1.15
+-----------
+Picture
+- The real sky is back. With Vulkan (the default) the city's fog lay over
+  the whole sky as well: the clouds and the sunset were hidden behind flat
+  grey. The game's fog shader leaves the sky out with "if not (fog on the
+  sky)", and DXVK 3.x reads that without the "not". The mod now hands DXVK
+  the same shader written another way. DirectX 9 always had it right.
+- DETAIL DISTANCE (GRAPHICS tab): how far away buildings, cars, trees,
+  people and street furniture keep their full models. ORIGINAL, AUTO, 150%,
+  200%, 300% or 400% of the game's distance. AUTO (the default) goes as far
+  as your PC has time for, up to 400%, and comes back when frames get late.
+  A wide field of view used to bring the simple models closer (at 120
+  degrees almost twice as close). The game's lists for what is in view had
+  room for 288, 512 and 128 objects, and it could crash when more was in
+  view; they now have room for 32,768.
+- SHADOW DISTANCE (GRAPHICS tab): ORIGINAL, HIGH (the default: the sun's
+  shadow map is shared out evenly, so shadows from about 25 m on are much
+  sharper) or ULTRA (also 1.6 times as far, 1,120 m instead of 700 m). The
+  sun's shadows also take both sides of every wall now (F1 > Graphics), so
+  light no longer slips through where a wall was only seen from behind.
+- TAA is better again. Against a picture made of 64 samples per pixel at
+  the same spot it reaches 41.9 dB (SMAA ULTRA 37.3, no anti-aliasing 34.9),
+  with the same amount of fine detail as that picture and the same
+  colours. 16 sub-pixel places instead of 8, a 16-bit history that counts
+  how many frames each pixel has gathered, and a history that fits tighter
+  while things move. Where a pixel has no history (something just came into
+  view, the screen's edge, a cut), SMAA smooths it for that frame (SMAA IN
+  TAA, VIDEO tab). At 4K it takes 0.9 ms of the graphics card's time, 0.7
+  ms without SMAA.
+- TEMPORAL SMAA was fighting the game's film grain and threw most of its
+  history away; fixed (33.1 to 37.8 dB). The film grain is now laid over
+  the picture after TAA and Temporal SMAA, so it stays grain instead of
+  being smeared.
+- New switches: CAMERA SHAKE (VIDEO), FILM GRAIN, COLOR GRADING, FOG
+  (GRAPHICS), and LIGHT SHAFTS now has OFF. All on by default, as the game
+  is, and all apply at once.
+- 7680x4320 is in the resolution list.
+
+Controllers
+- SDL 3 (3.4.22) in place of SDL 2 for every pad that is not an Xbox one.
+- The controller settings are in the game's own CONTROLLER tab, below the
+  buttons: CAMERA SPEED X / Y, INVERT CAMERA X / Y, STICK RESPONSE, LEFT and
+  RIGHT STICK DEADZONE, VIBRATION and SWAP A / B (NINTENDO).
+- Camera speed above 100% really turns the camera faster. It only made the
+  stick reach full speed sooner before; now the cameras' own turn speed is
+  raised (measured: 94 degrees at 100%, 190 at 200% for the same push).
+
+Speed and timing
+- The game no longer runs in slow motion when your PC or your screen gives
+  a little less than the FRAME RATE setting. With the setting at 144 on a
+  120 Hz screen the whole game ran at 83% of its speed (and would at 100
+  FPS with the setting at 120). Measured now with a jump and a run at 30,
+  60, 120, 144 and 240 FPS: the same height, time and distance to within a
+  few percent.
+- Very uneven frames no longer make the world run up to 9% too fast.
+- The mod itself takes less than half the processor time it did (28% to
+  13% of the render thread, measured while swinging).
+
+Measured at 4K, field of view 120, on the test PC (a Radeon, 120 Hz):
+swinging through the city 114 to 120 FPS with DETAIL DISTANCE on AUTO; 72 to
+88 FPS with every setting at its highest (detail distance 400%, shadow
+distance ULTRA, 8192 shadows). At 8K (render scale 200%) 40 to 50 FPS, and
+30 to 42 FPS with everything at its highest.
 
 
 NEW IN 1.14
@@ -557,18 +623,21 @@ The game's own Settings menu
       VIDEO     resolution, aspect ratio, render scale, display mode,
                 VSync, frame rate, field of view, cutscene FOV lock,
                 camera auto-center, auto-center in fights, zoom in when
-                standing, lip sync, anti-aliasing (off, FXAA, FXAA ultra,
+                standing, camera shake, lip sync, anti-aliasing (off, FXAA, FXAA ultra,
                 SMAA low to ultra, temporal SMAA, TAA, SMAA with 2x or 4x
-                supersampling), TAA sharpness, motion blur,
+                supersampling), TAA sharpness, SMAA in TAA, motion blur,
                 depth of field, bloom, vignette, chromatic aberration
       GRAPHICS  quality preset, texture filtering, shadow quality, shadow
                 resolution, character shadows, ambient occlusion, light
-                shafts, god rays, particles, level of detail, city life
-                density, heat haze, halo glow, lens flare, Web Rush
-                overlay, HUD at screen edges
+                shafts, god rays, particles, detail distance, shadow
+                distance, texture sharpness, city life density, heat
+                haze, halo glow, lens flare, film grain, color grading,
+                fog, Web Rush overlay, HUD at screen edges
       CONTROLLER  the button for each of JUMP, ATTACK, WEB-SHOOT /
                 WEB-GRAB, DODGE / INTERACT, WEB-SWING, WEB-RUSH,
-                WEB-RETREAT, PHOTO MODE and CELL PHONE (1.11)
+                WEB-RETREAT, PHOTO MODE and CELL PHONE (1.11), then
+                camera speed, inversion, stick response, deadzones,
+                vibration and Nintendo A / B swap (1.15)
     Each tab shows six rows at a time and scrolls. They work like the game's
     own tabs with a controller, the keyboard and the mouse, in the main menu
     and the pause menu, in English, French, German, Italian, Spanish and
@@ -594,9 +663,12 @@ Graphics
     halo, ...) plus the presets, now in the game. Every row reaches the
     highest value the game has, and beyond it where the mod adds more
     (shadow resolution, texture filtering, level of detail)
-  - Draw distance is no longer offered in the game's menu: the PC game
-    never reads the launcher's draw distance setting, so it changed
-    nothing (the mod's F1 menu still has it, for the launcher's sake)
+  - Detail distance (1.15): where the game changes to simpler models, 100
+    to 400% of its own distance or automatic. The launcher's own draw
+    distance setting is not offered: the PC game never reads it
+  - Shadow distance (1.15): the sun's shadow map shared out evenly over its
+    four ranges, and up to 1.6 times as far
+  - The game's film grain, color grading and fog can be switched off (1.15)
   - Bloom, depth of field and heat haze switch on and off instantly (the
     game reads them every frame; before, they needed a restart)
   - Depth of field off now really is off (PCGamingWiki: "the setting does
@@ -614,7 +686,7 @@ Graphics
     the shadow map (the game used a quarter or half of it for most lights),
     and characters' shadow filter gets its four taps
   - Lens flare on/off
-  - Level of detail: sharper textures in the distance (texture LOD bias,
+  - Texture sharpness: sharper textures in the distance (texture LOD bias,
     Vulkan)
   - Forced 16x texture filtering (Vulkan)
 
@@ -636,9 +708,10 @@ Anti-aliasing
   - Temporal SMAA: SMAA Ultra with two sub-pixel offsets in turn and the
     frame before blended in where it is still the same thing (SMAA T2x,
     reprojected with the scene's depth), then sharpening off the edges
-  - TAA: eight sub-pixel offsets in turn (Halton 2,3), depth reprojection,
-    a colour box around each pixel, characters marked each frame, then TAA
-    sharpness (0 to 100%)
+  - TAA: sixteen sub-pixel offsets in turn, depth reprojection, a colour
+    box around each pixel (its mean and spread), a 16-bit history that
+    counts the frames each pixel has gathered, characters marked each
+    frame, SMAA where there is no history, then TAA sharpness (0 to 100%)
   - Both shift the world's draws at the Direct3D level; Game.exe is not
     changed. Their shaders are made once in the background and kept in
     ASMReborn\cache
@@ -764,7 +837,7 @@ NOTES
   patch the limit is 2 GB, so the patch is needed at 4K. 4 GB is the most a
   32-bit program can ever have, so there is no "higher" patch; the log
   (ASMReborn.log, "Memory:" lines) shows how much is in use.
-- Changing resolution, display mode, renderer or graphics quality needs a
+- Changing resolution, render scale, display mode, renderer or graphics quality needs a
   restart. The mod's menu offers a "Restart now" button.
 
 NOT YET DONE
@@ -785,13 +858,22 @@ NOT YET DONE
   web-swinging, wall-running and boss fights keep the game's own cameras.
   AUTO-CENTER IN FIGHTS changed during a fight was not tried (it applies
   from the next fight).
-- Draw distance: checked again for 1.06. The renderer keeps the launcher's
-  draw distance setting but none of the twelve places that read the
-  renderer's quality settings looks at it. How far the city reaches is set
-  by the city streaming (detailed parts of Manhattan loaded around the
-  player, a low-detail Manhattan model beyond) and its distances come from
-  the level data, not from the engine; changing them means editing level
-  data, which is not done.
+- What the engine does not have: screen-space reflections, lens dirt and
+  exposure adaptation. There is nothing to switch on or off (the F1 menu's
+  exposure is the mod's own and stays where you put it).
+- How far detailed Manhattan is loaded around you is set in the level data;
+  beyond it is the game's simple Manhattan model. DETAIL DISTANCE changes
+  the models inside the loaded part.
+- TAA knows how the camera moves, not how each character moves: the engine
+  has no such data. Characters are marked instead and keep little history,
+  so they are smoothed less than the city while they move.
+- 144 and 240 FPS were tested on a 120 Hz screen, by running the game that
+  fast and showing only some of the frames; no faster screen was there to
+  try.
+- DirectX 9 mode works with all of this, but stutters more than Vulkan while
+  swinging (frames over 30 ms now and then on the test PC).
+- With the keyboard and a controller used in turn, "Mark" on the phone's map
+  can keep the mouse picture.
 - Dark marks around hair and ears: tested at 4K by switching each part of
   the lighting off in turn (sun shadows, all shadows, ambient occlusion).
   The dark edges along the hair come from the hair itself (hair cards with
@@ -800,8 +882,6 @@ NOT YET DONE
   the game draws it. The small hard-edged marks on faces and the streaks on
   clothes were the sun's shadow map instead, not ambient occlusion, and are
   fixed in 1.07 (see above).
-- Draw distance: the PC game has no working draw distance setting, and no
-  engine value for it was found.
 - Lip sync: cutscene pictures are held 10 ms behind the soundtrack's
   reported position by default (1.10; 1.09 held them 100 ms, the sound
   engine's own buffering). Your
@@ -819,7 +899,7 @@ NOT YET DONE
 CREDITS
 -------
 DXVK (zlib license)          https://github.com/doitsujin/dxvk
-SDL2 (zlib license)          https://github.com/libsdl-org/SDL
+SDL 3 (zlib license)         https://github.com/libsdl-org/SDL
 SDL_GameControllerDB (zlib)  https://github.com/mdqinc/SDL_GameControllerDB
 Dear ImGui (MIT license)     https://github.com/ocornut/imgui
 MinHook (BSD 2-clause)       https://github.com/TsudaKageyu/minhook

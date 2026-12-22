@@ -948,9 +948,56 @@ static void FlareKeys() {
 }
 
 // ------------------------------------------------------------------ device hooks
+// "if !b11": DXVK 3.x reads the switch and leaves out the "not" (dxbc-spirv, Converter::handleIf), so the block runs when it
+// must not and the other way round. Of the game's own shaders one has it, PostFXMainOpaque, which mixes the fog in: its
+// "if (!bFogDome) no fog where the depth is 1" never ran, and the haze lay over the whole sky, clouds and sunset with it.
+// Written without the "not", as "if b11; else; ...", it means the same to every driver. false: nothing to change.
+static const DWORD* InsLen(const DWORD* p) {         // the next instruction (shader model 2 and 3)
+    return (*p & 0xffff) == 0xfffe ? p + 1 + (*p >> 16 & 0x7fff) : p + 1 + (*p >> 24 & 15);
+}
+static void PutWithoutIfNot(const DWORD* p, const DWORD* end, std::vector<DWORD>& o, int* n) {
+    while (p < end) {
+        const DWORD* next = InsLen(p);
+        const DWORD op = *p & 0xffff;
+        const bool ifNot = op == 40 && next == p + 2 && (p[1] >> 24 & 15) == 13 && ((p[1] >> 28 & 7) | (p[1] >> 8 & 0x18)) == 14;   // if, "not", a b register
+        if (!ifNot) { o.insert(o.end(), p, next); p = next; continue; }
+        const DWORD *els = nullptr, *fin = nullptr; int depth = 0;
+        for (const DWORD* q = next; q < end; q = InsLen(q)) {
+            const DWORD k = *q & 0xffff;
+            if (k == 40 || k == 41) ++depth;
+            else if (k == 43 && depth-- == 0) { fin = q; break; }
+            else if (k == 42 && depth == 0) els = q;
+        }
+        if (!fin) { o.insert(o.end(), p, next); p = next; continue; }
+        ++*n;
+        o.push_back(p[0]); o.push_back(p[1] & 0xf0ffffff);
+        if (els) PutWithoutIfNot(els + 1, fin, o, n);
+        o.push_back(42);                                    // else
+        PutWithoutIfNot(next, els ? els : fin, o, n);
+        o.push_back(*fin);                                  // endif
+        p = fin + 1;
+    }
+}
+static bool WithoutIfNot(const DWORD* fn, std::vector<DWORD>& o) {
+    if (!fn || (*fn >> 8 & 0xff) < 2 || (*fn >> 8 & 0xff) > 3) return false;
+    const DWORD* end = fn + 1; bool any = false;
+    for (int guard = 0; *end != 0x0000ffff; end = InsLen(end)) {
+        if (++guard > 1 << 16) return false;
+        if ((*end & 0xffff) == 40 && (end[1] >> 24 & 15) == 13) any = true;
+    }
+    if (!any) return false;
+    int n = 0;
+    o.clear(); o.push_back(*fn);
+    PutWithoutIfNot(fn + 1, end, o, &n);
+    o.push_back(0x0000ffff);
+    static int logs = 0;
+    if (n && ++logs <= 20) Log("Shader with a negated switch rewritten for DXVK (%d place%s, %zu words)", n, n == 1 ? "" : "s", o.size());
+    return n > 0;
+}
 static HRESULT WINAPI Hk_CreatePS(IDirect3DDevice9* d, const DWORD* fn, IDirect3DPixelShader9** out) {
     PerfScope pc(PF_SHADER);
-    HRESULT hr = o_CreatePS(d, fn, out);
+    std::vector<DWORD> alt;
+    HRESULT hr = WithoutIfNot(fn, alt) ? o_CreatePS(d, alt.data(), out) : o_CreatePS(d, fn, out);
     if (SUCCEEDED(hr) && out && *out) {
         ShaderInfo s = Describe(fn, true);
         EnterCriticalSection(&s_cs);
@@ -961,7 +1008,8 @@ static HRESULT WINAPI Hk_CreatePS(IDirect3DDevice9* d, const DWORD* fn, IDirect3
 }
 static HRESULT WINAPI Hk_CreateVS(IDirect3DDevice9* d, const DWORD* fn, IDirect3DVertexShader9** out) {
     PerfScope pc(PF_SHADER);
-    HRESULT hr = o_CreateVS(d, fn, out);
+    std::vector<DWORD> alt;
+    HRESULT hr = WithoutIfNot(fn, alt) ? o_CreateVS(d, alt.data(), out) : o_CreateVS(d, fn, out);
     if (SUCCEEDED(hr) && out && *out) {
         ShaderInfo s = Describe(fn, false);
         EnterCriticalSection(&s_cs);

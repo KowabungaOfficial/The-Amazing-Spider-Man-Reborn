@@ -5,7 +5,8 @@ Cross-compiled on Linux with MinGW-w64 (i686-w64-mingw32-g++, C++17).
 Dependencies (./get-deps.sh downloads the first three into deps/; build.sh
 also takes IMGUI, MH and SDL from the environment; SMAA is in src/smaa):
   Dear ImGui 1.91.9b   https://github.com/ocornut/imgui
-  SDL2 2.32.10 (MinGW, static, i686)  https://github.com/libsdl-org/SDL
+  SDL 3.4.22 (built by get-deps.sh as a static i686 library with only its
+                       controller parts: needs cmake)  https://github.com/libsdl-org/SDL
   MinHook (6c159f4)    https://github.com/TsudaKageyu/minhook
   DXVK 3.2.1           https://github.com/doitsujin/dxvk  (d3d9 only, built separately;
                        the built d3d9.dll is in ASMReborn/dxvk)
@@ -304,9 +305,9 @@ Design notes
     - controllers (1.09, input.cpp): ASMReborn\gamecontrollerdb.txt is the
       Windows part of SDL_GameControllerDB (zlib licence; taken from
       github.com/mdqinc/SDL_GameControllerDB master on 2026-12-16), loaded
-      with SDL_GameControllerAddMappingsFromFile. A joystick with no mapping
+      with SDL_AddGamepadMappingsFromFile. A joystick with no mapping
       and at least 8 buttons and 2 axes gets a generic DirectInput mapping;
-      SDL_JOYDEVICEADDED rescans; an Xbox-type pad is used through SDL when
+      SDL_EVENT_JOYSTICK_ADDED rescans; an Xbox-type pad is used through SDL when
       XInput sees no pad at all
     - Settings hover (1.09, nativemenu.cpp Hk_CEvent): the screen sends event
       0xa8 every frame with the entity under the cursor. In the tab list a
@@ -333,6 +334,55 @@ Design notes
       accumulator (strict "acc > step"). Its four reads of the shared 1/60
       constant 0x869ffc (operands at 0x56c3f2, 0x56c47a, 0x56c4c9, 0x56c4e8)
       point at the mod's step instead: min(frame time x 0.99999, 1/60)
+    - the sky (1.15, shaders.cpp WithoutIfNot): PostFXMainOpaque (Game.exe
+      file offset 0x5a7538) mixes the fog in and leaves out depth 1 with
+      "if !b11 {bFogDome}". DXVK 3.x's shader model 3 translator
+      (dxbc-spirv, sm3_converter.cpp, Converter::handleIf) loads the switch
+      with loadSrc instead of loadSrcModified, so the "not" is lost, the
+      block never runs and the fog covers the sky. Every "if !b#" is
+      written as "if b# else ... endif" when a shader is created (checked:
+      it is the only one of Game.exe's 372 shaders that has it)
+    - steady time (1.15, patches.cpp SteadyStep): the period given to the
+      game is the setting's or the display's when the frames' running
+      average (1/20 a frame) is within 1.5% of it, else the average; the
+      difference to the clock is paid back at 1% of a frame, or 10% of what
+      is owed once that is over a quarter of a frame. Until 1.14 anything
+      within 25% of the setting's period was given exactly that period and
+      at most 1% was paid back: 120 fps at a setting of 144 ran at 84%
+      speed. Single frames that stand out keep their own time; when more
+      than 15% do, the average is used, because the game's logic thread
+      reads the frame time when it gets there, sometimes the same one twice
+      and another never (measured with probe kind 7: ticks x length 9% more
+      than the clock with 2/4/8 ms frames in turn). StepOf splits a late
+      frame into equal physics and logic steps. dbgPresentEvery=N shows
+      only every Nth frame, to run faster than the display
+    - detail distance (1.15, patches.cpp LodFrame / LodAuto): every model
+      picks its step from distance x tan(fov / 2) x the number at 0xb6c5a4;
+      only that number is changed. The renderer's three lists (288, 512 and
+      128 entries, block 0x1c80 at 0x4d19e9) are replaced with 32768 each
+      through the InterlockedIncrement import (0x7e10e0), the frame's item
+      buffer (0xa89c48, 512 KB) with 4 MB, and each view's list of props
+      with a ring of the mod's
+    - the sun's shadow distances (1.15, patches.cpp ShadowRange): the block
+      at camera + 0x390 (four cascades' near / far)
+    - camera shake (1.15, camera.cpp ShakeThread): the shakes are additive
+      camera animations (Common.pkz, CAM_Mov_CameraShake_Additives), each a
+      clip object {0x88A594, name hash, ...} with its keys at +0x5C. Off:
+      all 16 point at the keys of the game's own NoShake. Measured in the
+      chapter 1 boss fight: fast roll 0.2 degrees -> 0.000
+    - camera speed (1.15, camera.cpp StickApply): camera blocks' payload
+      +0x8C / +0x90 (degrees per second, sideways and up / down), in the
+      camera in use +0x3C / +0x40 (radians) and +0x44 / +0x48 (five times
+      that). Only above 100% and while the stick, not the mouse, was used
+      last; below 100% the stick itself is scaled
+    - film grain (1.15, postfx.cpp): with TAA and Temporal SMAA the game's
+      grain (PostFXMain: bGrain, s9, c147 to c149) is left out of the final
+      mix and laid on after the anti-aliasing with the same texture and
+      values. FILM GRAIN off puts the texture's average in its place: the
+      grain also darkens the picture a little
+    - per-frame reads of the game's memory (1.15, hooks.cpp SafeCopy): a
+      copy guarded by the exception handler instead of VirtualQuery and
+      ReadProcessMemory, which took 6% of the render thread
     - game logic ticks (1.14, patches.cpp TickFrame / InstallTickSync,
       tickSync=1): the world object (Game.exe 0xABC200, ticked by 0x5e8bb0
       from 0x4d8cc0) runs its logic in fixed steps: +0x788 the tick length
@@ -573,7 +623,7 @@ Design notes
     - SetTexture of a font texture binds a managed A8R8G8B8 copy: the font
       decoded, each button glyph replaced by the picture of the pad's button
       that does that button's job (input.cpp PadMap) in the pad's style
-      (g_padStyle: SDL_GameControllerGetType, PS3/4/5 PlayStation,
+      (g_padStyle: SDL_GetGamepadType, PS3/4/5 PlayStation,
       Switch Pro / Joy-Con Nintendo, else Xbox; the Xbox pictures are the
       font's own), fitted into the glyph's box, then alpha-weighted box
       filter levels. A few copies per font are cached by style and map; the

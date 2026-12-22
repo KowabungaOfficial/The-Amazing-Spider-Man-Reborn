@@ -25,7 +25,6 @@ static LARGE_INTEGER s_qpf;
 static int64_t s_nextFrame = 0, s_lastFrame = 0;
 static uint8_t* s_app = nullptr;          // the game's application object (main loop "this")
 static float s_maxDt = 0.1f;
-static float s_timeDebt = 0.f;            // real time minus the time given to the game (steady frame time)
 
 int TargetFps() {
     if (g_cfg.fpsCap > 0) return g_cfg.fpsCap;
@@ -125,6 +124,36 @@ static void InstallFrameRate() {
     Log("Frame rate: engine timer at %p, application object %p, longest step %.3f s", limiter, app, s_maxDt);
 }
 
+// Steady frame time: frames shown at a steady rate (VSync, the limiter, or simply what the PC manages) are measured a
+// few tenths of a millisecond apart from each other, and the game moves everything by the time it is given. It is given
+// the frames' period instead: the frame rate setting's or the display's when they come at that rate, or else their
+// running average. The difference to the clock is paid back a little at a time (1% of a frame; more when it grows), so
+// the game always keeps real time. Frames that stand out from the others keep their measured time.
+// Until 1.14 the period was always the setting's, and the 1% was all that was ever paid back: a PC (or a 120 Hz
+// display) that gave 120 fps with the setting at 144 ran the whole game at 84% of its speed.
+static float s_avgDt = 0.f;               // the frames' running average length
+static float SteadyStep(float dt) {
+    static float debt = 0.f, oddRate = 0.f; static int lastTarget = 0;
+    float& avg = s_avgDt;
+    const int target = TargetFps();
+    const float set = 1.f / (float)target, disp = 1.f / (float)AutoFps();
+    if (avg <= 0.f || target != lastTarget) { avg = set; debt = 0.f; lastTarget = target; }
+    const bool odd = fabsf(dt - avg) > 0.25f * avg;
+    avg += (dt - avg) * 0.05f;
+    // Now and then: the frame's own time. When every few frames are like that (say, 80 fps on a 120 Hz display, shown for
+    // one refresh and for two in turn) the average again: the game's logic runs on a thread of its own and picks the time
+    // up when it gets there, now and then the same one twice and another never, and with short and long ones in turn
+    // that made the world run up to 9% too fast.
+    oddRate += ((odd ? 1.f : 0.f) - oddRate) * 0.04f;
+    if (odd && oddRate < 0.15f) return dt;
+    float period = fabsf(avg - set) < 0.015f * set ? set : fabsf(avg - disp) < 0.015f * disp ? disp : avg;
+    debt += dt - period;
+    const float lim = std::max(0.01f * period, fabsf(debt) > 0.25f * period ? 0.1f * fabsf(debt) : 0.f);
+    const float c = std::min(std::max(debt, -lim), lim);
+    debt -= c;
+    return period + c;
+}
+
 // Once per presented frame: wait for the frame's time slot, then hand the real frame time to the engine.
 void FovFrame();
 static void PhysicsFrame(float dt);
@@ -202,21 +231,7 @@ void PatchesFrame() {
     s_lastFrame = now.QuadPart;
     if (dt < 0.001f) dt = 0.001f;
     if (dt > s_maxDt) dt = s_maxDt;
-    // Steady frame time: frames shown at a steady rate (VSync or the limiter) are measured a few tenths of a
-    // millisecond apart from each other, and the game moves everything by the time it is given. It is given
-    // the frame period instead, with the measured difference paid back by at most 1% a frame so the game
-    // never drifts from real time. Frames that really are late keep their measured time.
-    float period = 1.f / (float)TargetFps();
-    if (g_cfg.steadyTime && fabsf(dt - period) < 0.25f * period) {
-        s_timeDebt += dt - period;
-        float c = s_timeDebt;
-        if (c > 0.01f * period) c = 0.01f * period;
-        if (c < -0.01f * period) c = -0.01f * period;
-        s_timeDebt -= c;
-        dt = period + c;
-    } else {
-        s_timeDebt = 0.f;
-    }
+    if (g_cfg.steadyTime) dt = SteadyStep(dt); else s_avgDt = 0.f;
     if (g_dbgFreeze) dt = 1e-5f;               // debug: everything stands still, the picture keeps being drawn
     PhysicsFrame(dt);
     TickFrame(dt);
@@ -872,8 +887,17 @@ static void FovPatch(bool on) {
 // addresses in the instructions change.
 static float s_physStep = 1.f / 60.f;
 static bool s_physPatched = false;
+// How long the world's and the physics' steps are this frame: the whole frame, or for a frame that took much longer
+// than the others (and at less than 60 fps) equal parts of it. The game was made for steps of one length (1/60 s):
+// with one long step for every late frame, jumps came out up to 10% short when the frame times were very uneven.
+static float StepOf(float dt) {
+    int n = 1;
+    if (s_avgDt > 0.f) n = (int)(dt / s_avgDt + 0.5f);
+    n = std::max(n, (int)ceilf(dt * 60.f - 0.01f));
+    return dt / (float)std::min(std::max(n, 1), 8);
+}
 static void PhysicsFrame(float dt) {
-    if (s_physPatched) s_physStep = g_cfg.physSync ? std::min(dt * 0.99999f, 1.f / 60.f) : 1.f / 60.f;
+    if (s_physPatched) s_physStep = g_cfg.physSync ? std::min(StepOf(dt) * 0.99999f, 1.f / 60.f) : 1.f / 60.f;
 }
 static void InstallPhysics() {
     if (!g_cfg.physSync) return;
@@ -907,7 +931,7 @@ static volatile float* const kTickLen = (volatile float*)0xabc988;
 static void TickFrame(float dt) {
     if (s_tickPatched) {
         bool on = g_cfg.tickSync != 0;
-        float want = on ? std::min(dt * 0.999999f, 1.f / 60.f) : 1.f / 60.f;   // a millionth short: a double tick every two hours at most
+        float want = on ? std::min(StepOf(dt) * 0.999999f, 1.f / 60.f) : 1.f / 60.f;   // a millionth short: a double tick every two hours at most
         float cur = *kTickLen;
         // only while the world's tick is the game's 1/60 or what the mod set last (the world sets it when it starts)
         if (cur == 1.f / 60.f || cur == s_tickStep) { s_tickStep = want; *kTickLen = want; }

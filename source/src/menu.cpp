@@ -343,7 +343,7 @@ static void TabGraphics() {
     if (g_cfg.aaMode == 8)
         SliderF("TAA sharpness", &g_cfg.taaSharp, 0.f, 1.f, "%.2f", "How much TAA's picture is sharpened (contrast-adaptive, so edges do not ring). 0 shows TAA as it blends.");
     if (g_cfg.aaMode == 8)
-        Check("SMAA where TAA has no history", &g_cfg.taaFallback, "Where TAA has no earlier picture to blend with (something just came into view, the screen's edge, a cut, characters in motion), edges are smoothed with SMAA 1x of the current frame instead. Costs about 0.3 ms at 4K.");
+        Check("SMAA where TAA has no history", &g_cfg.taaFallback, "Where TAA has no earlier picture to blend with (something just came into view, the screen's edge, a cut, characters in motion), edges are smoothed with SMAA 1x of the current frame instead. Costs about 0.2 ms at 4K.");
     ImGui::TextDisabled("For supersampling on top, raise Render scale on the Display tab (140%% is about 2x, 200%% is 4x).");
     ImGui::SeparatorText("Quality");
     static const char* pn[] = {"Very Low", "Low", "Medium", "High", "Amazing", "Custom"};

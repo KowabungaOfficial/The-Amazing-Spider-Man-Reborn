@@ -174,8 +174,10 @@ static HRESULT WINAPI Hk_Present(IDirect3DDevice9* dev, const RECT* a, const REC
         GpuProfPresentEnd(dev);
         GpuFrameTimes(dev);
     }
-    HRESULT hr;
-    { PerfScope pp(PF_PRESENT); int64_t t = PerfNow(); hr = o_Present(dev, a, b, w, r); g_waitGpu += PerfNow() - t; }
+    HRESULT hr = S_OK;
+    // Debug (dbgPresentEvery=2): only every second frame is shown, to run the game faster than the display.
+    static int shown = 0;
+    if (g_cfg.dbgPresentEvery < 2 || ++shown % g_cfg.dbgPresentEvery == 0) { PerfScope pp(PF_PRESENT); int64_t t = PerfNow(); hr = o_Present(dev, a, b, w, r); g_waitGpu += PerfNow() - t; }
     if (s_presentDepth == 1) { PresentReturned(); if (SUCCEEDED(hr)) ClearSides(dev); }
     --s_presentDepth;
     return hr;
