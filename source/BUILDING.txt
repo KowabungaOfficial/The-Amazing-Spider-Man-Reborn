@@ -240,13 +240,28 @@ Design notes
       extent is found (its vertices, read once from managed / readable
       vertex buffers, or the caller's data for DrawPrimitiveUP) and taken
       through its world matrix and the view-projection; a piece whose
-      middle is further out than 0.35 of the 16:9 half width, but not past
-      it (the phone is placed at the real screen edge by the game), gets
-      clip x moved by the room at that side: c0 += (1 - s) c3, s = (16/9) /
-      shape. Text comes from write-only dynamic buffers: a draw that cannot
+      middle is further out than 0.35 of the 16:9 half width gets clip x
+      moved by the room at that side: c0 += (1 - s) c3, s = (16/9) / shape.
+      That includes pieces past the layout's edge (1.15): the small phone is
+      parked at 1.35 when the game hides it, which is on a wider screen.
+      With hudEdges=0 only those move (from 1.02 on). Text comes from write-only dynamic buffers: a draw that cannot
       be read follows the last piece drawn with the same world matrix (this
       frame or the one before), so a tutorial box moves with its icon and
       text; with no such piece its anchor (the world origin) decides
+    - full-width pieces on wider screens (1.15, shaders.cpp): the frozen
+      picture behind the open phone (a HUD camera quad with a picture-size
+      texture, 1.02 of the 16:9 half width) and its flat frame (ps c0e2d41b)
+      are scaled by 1/s, the pause menu's title band (menu camera, 1.31,
+      touching the top) to the picture's width (FullWidthScale); so is any
+      blended mesh within 3 m of the camera that covers the 16:9 part whole,
+      such as the damage tint (ps da5b33d8, its own camera, 1.12; TintDraw)
+    - 2D draws on wider screens (1.15, Hud2DFit): HUD_Quad (d5d67bfc), HUD_2D
+      (12840aa2) and HUD_2DMasked (384997d7) use D3DFVF_XYZRHW corners, in
+      pixels of a picture taken for 16:9; the vertex shader is skipped, so
+      they are drawn with a matching declaration that says POSITION and a
+      copy of the shader with "mul r0, v0, c0 / add o0, r0, c1" (vs_3_0 reads
+      one constant register an instruction: DirectX 9 refuses a mad with
+      two). Their scissor rectangle moves along (the CRIWARE logo has one)
     - debug: the blended-draw list (Ctrl+F3) and its key handling now run at
       Present, so they also work while a tutorial pauses the game; HUD
       groups list each piece's screen position. F8 sweep step 14: the HUD in

@@ -827,6 +827,24 @@ static bool PieceNdcX(IDirect3DDevice9* d, float* x, bool* box) {
     if (!(cw > 1e-6f)) return OriginNdcX(x);
     *x = cx / cw; return true;
 }
+// The draw's own extent on the screen (-1 .. 1 each way, y up), from its vertices.
+static bool PieceNdcBox(IDirect3DDevice9* d, float* x0, float* x1, float* y0, float* y1) {
+    float lo[3], hi[3];
+    if (!DrawBox(d, lo, hi)) return false;
+    *x0 = *y0 = 1e9f; *x1 = *y1 = -1e9f;
+    for (int c = 0; c < 8; ++c) {
+        float p[3] = {c & 1 ? hi[0] : lo[0], c & 2 ? hi[1] : lo[1], c & 4 ? hi[2] : lo[2]}, w[4] = {0, 0, 0, 1.f}, q[4] = {};
+        for (int r = 0; r < 3; ++r) w[r] = s_vsC[4 + r][0] * p[0] + s_vsC[4 + r][1] * p[1] + s_vsC[4 + r][2] * p[2] + s_vsC[4 + r][3];
+        for (int r = 0; r < 4; ++r) for (int i = 0; i < 4; ++i) q[r] += s_vsC[r][i] * w[i];
+        if (!(q[3] > 1e-6f)) return false;
+        float x = q[0] / q[3], y = q[1] / q[3];
+        if (x < *x0) *x0 = x;
+        if (x > *x1) *x1 = x;
+        if (y < *y0) *y0 = y;
+        if (y > *y1) *y1 = y;
+    }
+    return true;
+}
 // How far the draw's world origin (kf4World / kWorld rows c4..c6, .w) is from the camera (kf4EyePos c15): the
 // game keeps its full-screen effects (Web Rush, spider-sense) in front of the camera, at its position.
 static float EyeDist() {
@@ -1006,12 +1024,14 @@ static HRESULT WINAPI Hk_CreatePS(IDirect3DDevice9* d, const DWORD* fn, IDirect3
     }
     return hr;
 }
+static void Hud2DNote(uint32_t hash, const DWORD* fn, size_t len);   // below, at Hud2DFit
 static HRESULT WINAPI Hk_CreateVS(IDirect3DDevice9* d, const DWORD* fn, IDirect3DVertexShader9** out) {
     PerfScope pc(PF_SHADER);
     std::vector<DWORD> alt;
     HRESULT hr = WithoutIfNot(fn, alt) ? o_CreateVS(d, alt.data(), out) : o_CreateVS(d, fn, out);
     if (SUCCEEDED(hr) && out && *out) {
         ShaderInfo s = Describe(fn, false);
+        Hud2DNote(s.hash, fn, s.len);
         EnterCriticalSection(&s_cs);
         s_vs[*out] = s; ++s_shGen;
         LeaveCriticalSection(&s_cs);
@@ -1708,10 +1728,34 @@ template <class F> static void TaaMaskAfter(IDirect3DDevice9* d, bool jittered, 
     for (size_t i = 0; i < sizeof(kRs) / sizeof(kRs[0]); ++i) d->SetRenderState(kRs[i], old[i]);
     g_modDraw = false;
 }
+static bool PictureView(IDirect3DDevice9* d) {      // drawing onto the whole picture, not into a smaller target (the maps)
+    D3DVIEWPORT9 v;
+    return SUCCEEDED(d->GetViewport(&v)) && (int)v.Width == g_bbW && (int)v.Height == g_bbH;
+}
+// The game's other screen effects, such as the red tint when Spider-Man is hit (ps da5b33d8, with a camera of its own,
+// 1 m in front of it), cover a 16:9 screen (1.12 of its half width), so on a wider one they ended in a hard edge
+// before its sides. A blended mesh at the camera that covers the 16:9 part whole is drawn across the picture's width.
+static bool TintDraw(IDirect3DDevice9* d, float* k) {
+    if (!s_rsBlend || !g_cfg.aspectFix || s_dv.count > 2048 || !(EyeDist() < 3.f)) return false;
+    float a = CameraShape(), zn, zf, x0, x1, y0, y1;
+    if (!(a > 16.f / 9.f * 1.005f) || !ViewNearFar(&zn, &zf) || (zf > 90.f && zf < 110.f)) return false;   // menus stay in the middle
+    if (!PictureView(d) || !PieceNdcBox(d, &x0, &x1, &y0, &y1)) return false;
+    float s = 16.f / 9.f / a, half = (x1 - x0) * 0.5f;
+    if (half < s * 0.98f || half > 1.f || fabsf(x0 + x1) > 0.06f || y0 > -0.98f || y1 < 0.98f) return false;
+    *k = 1.f / s;
+    return true;
+}
 struct ScreenOverlay {
     IDirect3DDevice9* d; bool set = false, skip = false;
     explicit ScreenOverlay(IDirect3DDevice9* dev) : d(dev) {
-        if (s_fxTest == 12 || !IsOverlayDraw()) return;
+        if (s_fxTest == 12) return;
+        if (!IsOverlayDraw()) {
+            float w, q[4];
+            if (!TintDraw(d, &w)) return;
+            for (int i = 0; i < 4; ++i) q[i] = s_vsC[0][i] * w;
+            o_SetVSF(d, 0, q, 1); set = true;
+            return;
+        }
         if (s_fxTest == 13 || !g_cfg.webRushOverlay) { skip = true; return; }
         bool on = g_overlayDbg >= 0 ? g_overlayDbg != 0 : g_cfg.screenFxFit != 0;
         if (!on) return;
@@ -1743,29 +1787,139 @@ static bool WorldShiftFind(const std::vector<WorldShift>& v, uint32_t k, float* 
     for (auto it = v.rbegin(); it != v.rend(); ++it) if (it->key == k) { *sh = it->sh; return true; }
     return false;
 }
+// Pieces that span the 16:9 screen are drawn as wide as the picture: the frozen view of the world behind the open
+// phone (a quad with a picture-size texture, 1.02 of the 16:9 half width) and the frame around it (one flat colour,
+// 1.27), and the black band behind the title of the pause menu and its pages (1.31).
+static const uint32_t kFlatPs = 0xc0e2d41b;
+static float FullWidthScale(IDirect3DDevice9* d, float s, bool hud) {
+    if (s_dv.count > 64 || s_rsBlend) return 1.f;
+    float x0, x1, y0, y1;
+    if (!PieceNdcBox(d, &x0, &x1, &y0, &y1)) return 1.f;
+    float half = (x1 - x0) * 0.5f;
+    if (half < s * 0.98f) return 1.f;
+    if (hud) {
+        bool pic = s_curInfo.hash == kFlatPs;
+        if (!pic && s_tex0) {
+            D3DSURFACE_DESC t;
+            pic = s_tex0->GetType() == D3DRTYPE_TEXTURE && SUCCEEDED(((IDirect3DTexture9*)s_tex0)->GetLevelDesc(0, &t)) && (int)t.Width == g_bbW && (int)t.Height == g_bbH;
+        }
+        return pic && PictureView(d) ? 1.f / s : 1.f;
+    }
+    if (half < s * 1.15f || half > 1.03f || fabsf(x0 + x1) > 0.04f) return 1.f;
+    bool top = y0 > 0.4f && y1 > 0.98f, bottom = y1 < -0.4f && y0 < -0.98f;
+    return (top || bottom) && PictureView(d) ? 1.04f / half : 1.f;
+}
 struct HudEdges {
     IDirect3DDevice9* d; bool set = false;
     explicit HudEdges(IDirect3DDevice9* dev) : d(dev) {
-        if (s_fxTest == 14 || !HudEdgesOn()) return;
+        if (s_fxTest == 14 || !g_cfg.aspectFix) return;
         float a = CameraShape();
         if (!(a > 16.f / 9.f * 1.005f)) return;
         float zn, zf, ox;
-        if (!ViewNearFar(&zn, &zf) || zf < 10.f || zf > 20.f || zn > 0.05f) return;   // the HUD and loading camera only
+        if (!ViewNearFar(&zn, &zf) || zn > 0.05f) return;
+        bool hud = zf > 10.f && zf < 20.f, menu = zf > 90.f && zf < 110.f;
+        if (!hud && !menu) return;
         float s = 16.f / 9.f / a;                          // share of the screen's width the 16:9 layout covers
-        auto rule = [&](float x) {                         // the middle stays; pieces the game already put at an edge too
-            return fabsf(x) <= g_hudEdgeT * s || fabsf(x) > s * 1.02f ? 0.f : (x > 0.f ? 1.f : -1.f) * (1.f - s);
-        };
+        float r[4], k = FullWidthScale(d, s, hud);
+        if (k != 1.f) {
+            for (int i = 0; i < 4; ++i) r[i] = s_vsC[0][i] * k;
+            o_SetVSF(d, 0, r, 1); set = true;
+            return;
+        }
+        if (!hud) return;
+        // The middle stays. A piece past the layout's edge moves out as well: that is where the game parks what it
+        // hides (the small phone: 1.35 of the 16:9 half width), and on a wider screen that place is on the screen.
+        // With the setting off only those move.
+        float from = (HudEdgesOn() ? g_hudEdgeT : 1.02f) * s;
+        auto rule = [&](float x) { return fabsf(x) <= from ? 0.f : (x > 0.f ? 1.f : -1.f) * (1.f - s); };
         uint32_t wk = Fnv(s_vsC[4], 48);
         bool box; float sh;
         if (!PieceNdcX(d, &ox, &box)) return;
         if (box) { sh = rule(ox); if (s_wsNow.size() < 256) s_wsNow.push_back({wk, sh}); }
         else if (!WorldShiftFind(s_wsNow, wk, &sh) && !WorldShiftFind(s_wsPrev, wk, &sh)) sh = rule(ox);
         if (sh == 0.f) return;
-        float r[4];
         for (int i = 0; i < 4; ++i) r[i] = s_vsC[0][i] + sh * s_vsC[3][i];
         o_SetVSF(d, 0, r, 1); set = true;
     }
     ~HudEdges() { if (set) { s_devJit = false; o_SetVSF(d, 0, s_vsC[0], 2); } }
+};
+// The game's 2D draws (HUD_Quad: the button hints along the bottom of the phone and the loading screens, the text of
+// the first screens; HUD_2D and HUD_2DMasked: their pictures, the saving icon) give their corners in pixels
+// (D3DFVF_XYZRHW, which skips the vertex shader), worked out as if the picture were 16:9, so on a wider screen they were
+// stretched sideways and spread out. There they are drawn with the corners as a plain position and a copy of the
+// shader that puts them in the middle 16:9 part ("mov o0, v0" made v0 * c0 + c1). Their scissor goes along.
+static const uint32_t k2dVs[3] = {0xd5d67bfc, 0x12840aa2, 0x384997d7};
+struct Hud2D {
+    std::vector<DWORD> code;
+    IDirect3DVertexShader9* vs = nullptr; float share = 0.f; int w = 0, h = 0;
+    DWORD fvf = 0; IDirect3DVertexDeclaration9* decl = nullptr;
+};
+static Hud2D s_2d[3];
+static void Hud2DNote(uint32_t hash, const DWORD* fn, size_t len) {
+    for (int i = 0; i < 3; ++i) if (hash == k2dVs[i]) { EnterCriticalSection(&s_cs); if (s_2d[i].code.empty()) s_2d[i].code.assign(fn, fn + len); LeaveCriticalSection(&s_cs); }
+}
+static bool Hud2DReady(IDirect3DDevice9* d, int i, float s, DWORD fvf) {
+    Hud2D& t = s_2d[i];
+    if (t.fvf != fvf) {                                    // the same corners, as a position the shader gets
+        if (t.decl) { t.decl->Release(); t.decl = nullptr; }
+        t.fvf = fvf;
+        D3DVERTEXELEMENT9 el[8]; UINT n = 0; WORD off = 16;
+        el[n++] = {0, 0, D3DDECLTYPE_FLOAT4, 0, D3DDECLUSAGE_POSITION, 0};
+        if (fvf & D3DFVF_DIFFUSE) { el[n++] = {0, off, D3DDECLTYPE_D3DCOLOR, 0, D3DDECLUSAGE_COLOR, 0}; off += 4; }
+        UINT tex = (fvf & D3DFVF_TEXCOUNT_MASK) >> D3DFVF_TEXCOUNT_SHIFT;
+        for (UINT k = 0; k < tex && k < 4; ++k) { el[n++] = {0, off, D3DDECLTYPE_FLOAT2, 0, D3DDECLUSAGE_TEXCOORD, (BYTE)k}; off += 8; }
+        el[n] = D3DDECL_END();
+        // corners in pixels, a colour and up to four pairs of texture coordinates; anything else is left alone
+        bool ok = (fvf & D3DFVF_POSITION_MASK) == D3DFVF_XYZRHW && !(fvf & ~(DWORD)(D3DFVF_POSITION_MASK | D3DFVF_DIFFUSE | D3DFVF_TEXCOUNT_MASK)) && tex <= 4;
+        if (!ok || FAILED(d->CreateVertexDeclaration(el, &t.decl))) { t.decl = nullptr; Log("2D HUD draws (%08x): vertex format %lx not as expected, left as they are", k2dVs[i], fvf); }
+    }
+    if (!t.decl) return false;
+    if (t.share == s && t.w == g_bbW && t.h == g_bbH) return t.vs != nullptr;
+    if (t.vs) { t.vs->Release(); t.vs = nullptr; }
+    t.share = s; t.w = g_bbW; t.h = g_bbH;
+    std::vector<DWORD> c, o;
+    EnterCriticalSection(&s_cs); c = t.code; LeaveCriticalSection(&s_cs);
+    size_t at = 0;
+    for (size_t k = 1; k + 2 < c.size() && !at; ++k) if (c[k] == 0x02000001 && c[k + 1] == 0xe00f0000 && c[k + 2] == 0x90e40000) at = k;
+    if (!at || c[0] != 0xfffe0300) { Log("2D HUD shader %08x: not as expected, left as it is", k2dVs[i]); return false; }
+    const float v[2][4] = {{2.f * s / (float)g_bbW, -2.f / (float)g_bbH, 1.f, 0.f}, {-s, 1.f, 0.f, 1.f}};
+    o.push_back(c[0]);
+    for (DWORD r = 0; r < 2; ++r) {                        // def c0 / c1
+        DWORD f[4]; memcpy(f, v[r], 16);
+        o.push_back(0x05000051); o.push_back(0xa00f0000 | r); o.insert(o.end(), f, f + 4);
+    }
+    o.insert(o.end(), c.begin() + 1, c.begin() + at);
+    const DWORD in[8] = {0x03000005, 0x800f0000, 0x90e40000, 0xa0e40000,     // mul r0, v0, c0
+                         0x03000002, 0xe00f0000, 0x80e40000, 0xa0e40001};    // add o0, r0, c1 (one constant an instruction)
+    o.insert(o.end(), in, in + 8);
+    o.insert(o.end(), c.begin() + at + 3, c.end());
+    HRESULT hr = o_CreateVS(d, o.data(), &t.vs);
+    if (FAILED(hr)) t.vs = nullptr;
+    Log("2D HUD draws (%08x) go in the middle %.3f of the picture's width (0x%08lX)", k2dVs[i], s, hr);
+    return t.vs != nullptr;
+}
+struct Hud2DFit {
+    IDirect3DDevice9* d; IDirect3DVertexShader9* vs = nullptr; DWORD fvf = 0; bool set = false, cut = false; RECT sr = {};
+    explicit Hud2DFit(IDirect3DDevice9* dev) : d(dev) {
+        int i = 0;
+        while (i < 3 && s_curVsInfo.hash != k2dVs[i]) ++i;
+        if (i == 3 || !g_cfg.aspectFix) return;
+        float a = WantedShape();                           // the first screens come before the cameras have it
+        if (!(a > 16.f / 9.f * 1.005f) || !PictureView(d)) return;
+        if (FAILED(d->GetFVF(&fvf)) || !Hud2DReady(d, i, 16.f / 9.f / a, fvf) || FAILED(d->GetVertexShader(&vs))) return;
+        d->SetVertexDeclaration(s_2d[i].decl); o_SetVS(d, s_2d[i].vs); set = true;
+        if (SUCCEEDED(d->GetScissorRect(&sr)) && (sr.left > 0 || sr.right < g_bbW)) {   // some are drawn inside a scissor of their own size
+            float s = 16.f / 9.f / a, m = (float)g_bbW * 0.5f;
+            RECT r = sr;
+            r.left = std::max(0L, (LONG)floorf(m + ((float)sr.left - m) * s)); r.right = std::min((LONG)g_bbW, (LONG)ceilf(m + ((float)sr.right - m) * s));
+            if (r.right > r.left) { d->SetScissorRect(&r); cut = true; }
+        }
+    }
+    ~Hud2DFit() {
+        if (cut) d->SetScissorRect(&sr);
+        if (set) { d->SetFVF(fvf); o_SetVS(d, vs); }
+        if (vs) vs->Release();
+    }
 };
 static void BiasForDraw(IDirect3DDevice9* d);
 static void CullForDraw(IDirect3DDevice9* d);
@@ -1921,7 +2075,7 @@ template <class F> static HRESULT GameDraw(IDirect3DDevice9* d, F draw) {
     GpuDraw(d);
     ShadowJit j(d); EdgeGuard eg(d); LabLight ll(d);
     bool moved = TsJitter(d);
-    ScreenOverlay so(d); HudEdges he(d); BokehOff g(d); GodRaysOff gr(d); GodRayApplyOff ga(d); LookOff lo(d); AoLight ao(d); FxTest x(d);
+    ScreenOverlay so(d); HudEdges he(d); Hud2DFit h2(d); BokehOff g(d); GodRaysOff gr(d); GodRayApplyOff ga(d); LookOff lo(d); AoLight ao(d); FxTest x(d);
     if (x.skip || so.skip) return D3D_OK;
     HRESULT hr;
     { PerfScope pd(PF_DRAW); hr = draw(); }

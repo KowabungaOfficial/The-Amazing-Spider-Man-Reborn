@@ -49,6 +49,24 @@ Picture
   is, and all apply at once.
 - 7680x4320 is in the resolution list.
 
+Ultrawide (21:9 and 32:9)
+- The button hints ("Zoom", "Mark", "Browse hints"...) on the phone and the
+  loading screens, and the text and logos of the first screen, were
+  stretched sideways. They have their right shape now and sit under the
+  phone and the loading screen.
+- With the phone open, the city fills the whole screen behind it. The sides
+  were black.
+- The red tint when Spider-Man is hit reaches the sides of the screen. It
+  ended in a hard edge before them.
+- The black band behind the title of the pause menu and Settings goes all
+  the way across.
+- When the game hides the small phone (cutscenes, boss fights, menus), it is
+  really gone. A piece of it stayed in view at the right edge.
+
+Main menu
+- LOAD GAME: date and time stay on one line from 10:00 to 12:59 as well
+  ("12/22/26  11:33 AM").
+
 Controllers
 - SDL 3 (3.4.22) in place of SDL 2 for every pad that is not an Xbox one.
 - The controller settings are in the game's own CONTROLLER tab, below the
@@ -307,13 +325,11 @@ NEW IN 1.10
   EDGES, and the F1 menu; on by default), as in Iron Brigade Reborn. On a
   screen wider than 16:9 the HUD's side pieces, such as the tutorial boxes,
   move out to the screen's edges, each piece whole (its box, icon and
-  text). Pieces in the middle (button prompts) stay where they are, and
-  pieces the game already puts at the screen's edge (the phone) stay
-  there. Menus, Settings and loading screens stay in the middle 16:9. Off
-  keeps the whole HUD in the middle 16:9. On 16:9 and narrower screens
-  nothing changes. Checked in a 3440x1440 window: the tutorial box moves to
-  the right edge, the prompt and the phone stay, and the pause menu and
-  Settings are unchanged.
+  text). Pieces in the middle (button prompts) stay where they are. Menus,
+  Settings and loading screens stay in the middle 16:9. Off keeps the whole
+  HUD in the middle 16:9. On 16:9 and narrower screens nothing changes.
+  Checked in a 3440x1440 window: the tutorial box and the phone move to the
+  right edge, the prompt stays, and Settings is unchanged.
 - Web Rush view with a wider field of view or on an ultrawide screen:
   holding Web Rush shows the world from inside Spider-Man's mask, a tint
   with two eye holes and hex-patterned lenses. The game keeps that view
@@ -841,10 +857,12 @@ NOTES
   restart. The mod's menu offers a "Restart now" button.
 
 NOT YET DONE
-- Ultrawide HUD: only the HUD pieces seen in testing were checked at the
-  screen's edges (tutorial boxes, button prompts, the phone). A piece whose
-  text is drawn before its box can stay in the middle while its box moves;
-  HUD AT SCREEN EDGES off puts the whole HUD back in the middle.
+- Ultrawide: checked in 3440x1440 and 3840x1080 windows on a 16:9 screen,
+  in the main menu, the city, the first cutscene and boss fight, Web Rush
+  and the phone; not on an ultrawide monitor, and not in the rest of the
+  story. A HUD piece whose text is drawn before its box can stay in the
+  middle while its box moves; HUD AT SCREEN EDGES off puts the whole HUD
+  back in the middle.
 - Button prompts and the CONTROLLER tab were tested with the mod's test
   pads (a DualSense, a Switch Pro and an Xbox-style pad made in SDL, the
   library the mod reads pads with), not with real PlayStation or Nintendo

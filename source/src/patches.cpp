@@ -183,9 +183,10 @@ static void RenderFlagsFrame() {
 // the resolution (64:27, as 2560x1080, for 21:9).
 int g_aspectApplied = 4;
 float CameraShape() { float a = *(volatile float*)0xb6c6a0; return a > 0.2f && a < 10.f ? a : g_aspect; }
+float WantedShape() { return g_aspectApplied == 5 ? 64.f / 27.f : g_aspectApplied == 6 ? 32.f / 9.f : g_bbW > 0 && g_bbH > 0 ? (float)g_bbW / (float)g_bbH : g_aspect; }
 static void AspectFix() {
     if (!g_cfg.aspectFix || g_bbW <= 0 || g_bbH <= 0 || g_cfg.dbgNoPatches) return;
-    float a = g_aspectApplied == 5 ? 64.f / 27.f : g_aspectApplied == 6 ? 32.f / 9.f : (float)g_bbW / (float)g_bbH;
+    float a = WantedShape();
     volatile float* t = (volatile float*)0xb6c6a0;
     volatile uint8_t* r = (volatile uint8_t*)0xa86288;
     volatile float* r8 = (volatile float*)(r + 8);

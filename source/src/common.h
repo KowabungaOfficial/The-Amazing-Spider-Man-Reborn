@@ -243,6 +243,7 @@ extern bool g_patchFps, g_patchFov;
 extern float g_aspect;           // backbuffer aspect
 extern int g_aspectApplied;      // the aspect choice the game was started with (registry written)
 float CameraShape();             // the shape the game's cameras use (its aspect table)
+float WantedShape();             // the shape the mod gives them (the picture's, or the ASPECT RATIO setting's)
 extern int   g_bbW, g_bbH;        // backbuffer size
 void PresentReturned();                // render thread: a Present has returned (speed probe)
 // Debug only (dbgTaaKeys): F8 captures frames to ASMReborn\cap_*.raw.
